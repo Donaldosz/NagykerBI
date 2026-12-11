@@ -1,0 +1,8 @@
+item_code,line_type,description
+Előleg,advance_deduction,"A deducted advance invoice (Előleg áruszállításra): money already received, not a sale"
+Csomagolási költség,service,"Packaging fee (deprecated item without an item group)"
+Kedvezmény cikk,correction,"A discount line (deprecated item without an item group)"
+Kerekítési eltérés,correction,"A rounding difference (deprecated item without an item group)"
+Szállítási költség,shipping,"Shipping fee (deprecated item without an item group)"
+Szállítási költség 2,shipping,"Shipping fee (deprecated item without an item group)"
+Vámfizetés,service,"Customs duty charged on (deprecated item without an item group)"

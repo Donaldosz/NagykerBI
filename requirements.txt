@@ -1,0 +1,10 @@
+# Pinned so that every machine produces identical pseudonyms and loads.
+# The API's packages are in requirements-api.txt (also installed by its Docker image); this line
+# installs them too, so pip install -r requirements.txt is still the only install command.
+-r requirements-api.txt
+PyYAML==6.0.3
+pytest==9.1.1
+openpyxl==3.1.5         # reads Excel exports (partner backfill, invoices)
+dbt-core==1.11.15       # builds staging, core and mart from raw (dbt/)
+dbt-postgres==1.11.0
+httpx2==2.16.2          # HTTP client: the API tests (FastAPI's test client) and tools.api_bench

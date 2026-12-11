@@ -1,0 +1,8 @@
+link_type,link_type_name,link_type_name_en
+1,Helyettesítő cikk,Substitute item
+2,Variációs adat,Variation
+3,Opciós cikk,Optional item
+4,Tapadó cikk,Attached item
+5,Vonalkód,Barcode
+6,Kapcsolódó termék,Related product
+100,Receptúra,Recipe

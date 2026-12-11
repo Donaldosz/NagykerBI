@@ -1,0 +1,33 @@
+version: 2
+
+# Code lists for items (slice 3) whose meaning appears in no export.
+
+seeds:
+  - name: item_group_line_type
+    description: >
+      The line type of an item's group (by group code, Kód in cikkcsoportok): shipping, service,
+      credit, advance_deduction. Items of any other group are goods. The special_item seed comes
+      first: it types items by their code (Előleg, deprecated items without a group).
+    config:
+      column_types: {group_code: text, line_type: text, description: text}
+    columns:
+      - name: group_code
+        data_tests: [unique, not_null]
+
+  - name: product_link_type
+    description: The types of links between items (ACTUAL's webshop manual, productlinks).
+    config:
+      column_types: {link_type: integer, link_type_name: text, link_type_name_en: text}
+    columns:
+      - name: link_type
+        data_tests: [unique, not_null]
+
+  - name: source_freshness
+    description: >
+      How old the newest file of a source may be, in days, before anomaly_source_freshness warns.
+      Range files count from the last day they cover, the others from their export time.
+    config:
+      column_types: {source_id: text, max_age_days: integer, description: text}
+    columns:
+      - name: source_id
+        data_tests: [unique, not_null]

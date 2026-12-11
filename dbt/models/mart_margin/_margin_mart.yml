@@ -1,0 +1,75 @@
+version: 2
+
+# Margin (CR10): its own schema, read only through bi_margin_reader (sql/020_margin_roles.sql),
+# Metabase's second connection. Keys are declared in the database, as in the mart.
+
+models:
+  - name: fact_margin_line
+    description: >
+      One row per revenue line (every invoice line except the advance deduction), with its cost and
+      margin in HUF. Only goods lines with a cost are in the margin (in_margin); the others stay so
+      a chart can show what the margin leaves out (shipping and services by line_type, goods without
+      a cost by cost_source none). Margin % = sum(margin_huf) / sum(revenue_in_margin_huf). Revenue adds
+      up to fact_invoice.revenue_huf (test reconcile_margin_lines).
+    columns:
+      - name: net_huf
+        description: The line's revenue in HUF, exact (as in fact_invoice_line).
+      - name: in_margin
+        description: A goods line with a cost; only these have cost_huf and margin_huf.
+      - name: revenue_in_margin_huf
+        description: The revenue of the lines in the margin (goods with a cost) — net_huf, else NULL; the denominator of margin %.
+      - name: cost_source
+        description: "weighted_avg (weighted average cost, as ACTUAL's margin) | last_purchase (the weighted average was 0) | none (no cost); NULL: not goods"
+      - name: cost_from_original
+        description: A storno line priced at its original line's cost, so the pair's margin is 0.
+      - name: unit_cost_huf
+        description: HUF per unit; × quantity = cost_huf.
+      - name: margin_huf
+        description: net_huf − cost_huf.
+      - name: margin_last_purchase_huf
+        description: The margin on the last purchase price (the weighted average where that is 0).
+
+  - name: fact_customer_margin_concentration_annual
+    description: >
+      Customer concentration by margin (dashboard 3.2): the periods of
+      mart.fact_customer_concentration_annual, one row per customer and period with goods lines in
+      the margin (in_margin), storno pairs left out. The top N's share of the margin is
+      margin_cumulative_share at margin_rank N. A customer below cost ranks last with a negative
+      share, so the cumulative share passes 1 before it ends at 1. For the revenue ranks of the same
+      customers join mart.fact_customer_concentration_annual on period_end and partner_code.
+    columns:
+      - name: period_end
+        description: 31 Dec of a whole year, or the last day of the loaded invoice files for the last 12 months.
+      - name: is_last_12_months
+        description: The 12 months up to the last day of the loaded invoice files; false for a calendar year.
+      - name: customer_key
+        description: The partner's version at the end of the period (as-was).
+      - name: margin_huf
+        description: The customer's margin in the period (goods lines with a cost).
+      - name: revenue_in_margin_huf
+        description: The revenue of those lines; the customer's margin % = margin_huf / revenue_in_margin_huf.
+      - name: margin_rank
+        description: 1 = the largest margin of the period; equal margins by partner code.
+      - name: margin_share_of_total
+        description: The customer's part of the period's margin; below 0 for a customer below cost.
+      - name: margin_cumulative_share
+        description: The part of this customer and every larger one; at rank 5, the top 5's share of the margin.
+      - name: customer_cumulative_share
+        description: margin_rank ÷ the period's customers in this table (0–1); the Pareto curve's x.
+
+  - name: fact_stock_month_end
+    description: >
+      Stock at each month end with its value, one row per tracked item: the month's last day once
+      it is known, else the newest stock day (the current month's rows are the stock now). Valued at
+      the weighted average cost (ACTUAL's stock value; the last purchase price for an item never
+      bought) and at the HUF list price, both as on that day. Sum per snapshot_date, never across
+      dates. Quantities and values on anonymised data are scaled (see the README).
+    columns:
+      - name: is_month_closed
+        description: snapshot_date is the month's last day; false for the current month (the newest stock day).
+      - name: cost_source
+        description: "weighted_avg | last_purchase (never bought: the last purchase price) | none (no cost: value_cost_huf NULL)"
+      - name: value_cost_huf
+        description: stock_qty × unit_cost_huf.
+      - name: value_list_huf
+        description: stock_qty × the HUF list price on that day; NULL without one.

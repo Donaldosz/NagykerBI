@@ -1,0 +1,9 @@
+source_id,max_age_days,description
+partner_export,3,"Daily scheduled export; 3 days cover a weekend"
+vegszamlak,3,"Daily manual export of the last days; age from the last day covered"
+vegszamla_sorok,3,"Exported together with vegszamlak"
+vevoi_szamlak_teljesitesei,3,"Daily manual export of the last days by matching time; age from the last day covered"
+cikk_export,3,"Daily scheduled export; 3 days cover a weekend"
+cikkcsoportok,45,"Manual export when groups change; monthly is enough"
+keszlet_export,3,"Daily scheduled export at the end of the day; 3 days cover a weekend"
+szabad_szr_export,3,"Exported with keszlet_export"

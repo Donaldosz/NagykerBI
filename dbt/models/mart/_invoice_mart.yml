@@ -1,0 +1,185 @@
+version: 2
+
+# Invoices (slice 2): two facts and the calendar. Primary and foreign keys are declared in the
+# database (post-hooks in the models), so a fact pointing to a missing dimension row fails the
+# build, and Metabase sees the links (dashboard filters on a dimension reach every card).
+
+models:
+  - name: dim_date
+    description: >
+      One row per calendar day, from 2015 (or the first invoice) to the end of the year after the
+      last date. The relative columns measure to the reference day, the last day the loaded invoice
+      files cover (not the clock); every fact reaches them through its dates (e.g. Fulfilment Date →
+      Year Offset). Empty before the first invoice file.
+    columns:
+      - name: date_day
+        description: The day; facts join on their dates directly.
+      - name: year_offset
+        description: The day's year − the reference day's year; 0 this year, −1 last year.
+      - name: month_offset
+        description: The same in calendar months; 0 the reference day's month, −1 the closed month before it.
+      - name: is_ytd
+        description: >
+          The day is not after the reference day and falls in the same part of its year (Feb 29 as
+          Feb 28); Year Offset ≥ −1 with Is Ytd compares this year so far with last year to the same day.
+      - name: is_last_12_months
+        description: Within the 12 months up to the reference day, to the day.
+
+  - name: fact_invoice
+    description: >
+      One row per invoice. Use revenue_huf for revenue (every line except the advance
+      deduction), never net_huf. Storno invoices are negative, so a cancelled pair adds up to 0.
+      customer_key is the partner's version on the fulfilment date (as-was); partner_code joins
+      dim_customer where is_current (as-is).
+    columns:
+      - name: invoice_number
+        description: Bizonylatszám (pseudonymised in the university phase)
+      - name: revenue_huf
+        description: Revenue in HUF, rounded once as ACTUAL rounds an invoice total.
+      - name: revenue_net
+        description: The same in the invoice currency.
+      - name: payment_timing_name
+        description: "Előre, Hitelre, Utánvét, Azonnal (seed payment_timing)"
+      - name: is_collective
+        description: VGy, a weekly collective invoice; its revenue appears once a week.
+      - name: storno_reason
+        description: The note of a storno invoice without HTML; only on storno invoices.
+      - name: open_amount
+        description: >
+          Still to pay, gross, in the invoice currency (Egyenleg); an invoice never matched to a payment
+          is open in full. open_amount_huf at the invoice's rate.
+      - name: payment_status
+        description: >
+          paid | partially_paid | unpaid: ACTUAL's balance (Egyenleg), whatever the payment method; an
+          open cash-on-delivery invoice is unpaid until the courier's money is matched.
+      - name: paid_date
+        description: When the balance reached 0; a later exchange-difference line does not move it.
+      - name: counts_for_lateness
+        description: >
+          The customer had a due date to meet: the invoice counts in the lateness measures (average
+          lateness, share paid on time, payment score). An invoice on credit, not in a storno pair, not
+          paid by its fulfilment day, with a known paid date. On an open invoice, false only if it is not
+          on credit or is in a storno pair.
+      - name: lateness_exclusion
+        description: "Why not counted: not_on_credit | storno | paid_by_fulfilment | paid_date_unknown"
+      - name: days_late
+        description: paid_date − due_date on a paid invoice that counts (negative = early).
+      - name: fx_residue_huf
+        description: >
+          On a paid foreign-currency invoice, the HUF ACTUAL still shows open (an exchange difference not
+          booked yet). Not an open amount: list them for finance.
+      - name: payments_known_until
+        description: The last day the loaded payment files cover; open amounts and days_past_due are as of then.
+      - name: days_past_due
+        description: >
+          payments_known_until − due_date on every open invoice outside a storno pair (negative = not due
+          yet; NULL = nothing open). Receivables: use it alone. The customer's own lateness: with
+          counts_for_lateness = true.
+      - name: aging_bucket
+        description: "The receivables band of days_past_due (seed aging_bucket): not_due | 1_30 | 31_60 | 61_90 | over_90; NULL when nothing is open."
+      - name: aging_bucket_name
+        description: The band's label (Nem lejárt, 1–30 nap …); sort by aging_bucket_order.
+
+  - name: fact_invoice_line
+    description: >
+      One row per invoice line. net_huf is exact (not rounded): sum the lines, then round, never the
+      other way. Leave line_type advance_deduction out of revenue. No cost: costs and margins are in
+      mart_margin.
+    columns:
+      - name: net_huf
+        description: net × the invoice's Árfolyam, exact.
+      - name: item_code
+        description: The item code as invoiced.
+      - name: product_code
+        description: >
+          The item's code today: item_code, or the code it was renamed to (core.product_rename).
+          Group an item's sales by it.
+        data_tests: [not_null]
+      - name: delivery_note_number
+        description: The delivery note the line was invoiced from; on a weekly collective invoice (VGy) one per line.
+
+  - name: fact_revenue_pacing
+    description: >
+      Revenue against the yearly target (seed revenue_target), one row per day (dashboard 2.1).
+      The target is split into months by their average share of revenue in up to three earlier full
+      years (without one: by weekdays), then equally over the month's Monday–Friday days; weekends
+      get 0. The "vs target" headline measures to is_pacing_date: the end of the last complete
+      Monday–Sunday week within the loaded invoices (Dec 31 for a finished year). Last year's
+      revenue is compared by calendar day. Sum the daily columns over any period; read the *_ytd
+      columns on one day.
+    columns:
+      - name: is_known
+        description: The day is within the loaded invoice files; after it the revenue columns are empty.
+      - name: is_pacing_date
+        description: One day a year, the one the headline measures to (end of the last complete known week; Dec 31 for a finished year).
+      - name: revenue_huf
+        description: Revenue fulfilled that day (revenue_huf of fact_invoice); 0 on a known day without invoices.
+      - name: revenue_ly_huf
+        description: Last year's revenue on the same calendar day (Feb 29 counts on Feb 28); empty in the first year with invoices.
+      - name: target_huf
+        description: The day's part of the yearly target; 0 on Saturday and Sunday; empty without a target.
+      - name: year_target_huf
+        description: The whole year's target, on every row (the goal of a progress card).
+
+  - name: fact_customer_status_month
+    description: >
+      Customer status per month (dashboard 3.1): one row per customer and month for every customer
+      who bought in the 12 months up to period_end or in the 12 before them; a storno pair is no
+      purchase. The newest row counts up to the reference day, the last day of the loaded invoice
+      files: Period End → Month Offset = 0 is the newest row, Month Offset < 0 the closed months.
+      Count customers by status; sum revenue_change by status for the revenue waterfall (the 12
+      months before + new + reactivated + retained's change − lost − lapsed_occasional = the last
+      12 months). growth_class sorts the retained customers for dashboard 3.3: the declining ones of
+      the newest row, by revenue_change, are the sales team's list.
+    columns:
+      - name: period_end
+        description: >
+          The last day the row counts to: the month's last day, or in the reference day's month the
+          reference day. Its windows end on it: in a closed month the 12 calendar months, in the
+          newest row the 12 months to the day.
+      - name: customer_key
+        description: The partner's version at period_end (as-was); partner_code joins dim_customer where is_current (as-is).
+      - name: status
+        description: new, reactivated, retained, lost (more than 2 purchases in all) or lapsed_occasional (at most 2).
+      - name: revenue_change
+        description: revenue_12m − revenue_prev_12m; below 0 for a retained customer buying less.
+      - name: growth_class
+        description: >
+          Retained customers only: growing or declining when revenue_change is more than 10 %
+          (var growth_stable_band) of revenue_prev_12m up or down, else stable; empty for the other
+          statuses.
+      - name: invoice_count_total
+        description: Purchases up to period_end; it separates lost from lapsed_occasional.
+      - name: days_since_last_invoice
+        description: Days from the last purchase to period_end.
+      - name: usual_gap_days
+        description: The median of the days between purchase days in the 24 calendar months up to period_end; empty under 4 purchase days.
+      - name: is_overdue
+        description: Active, but silent for more than 3 × the usual gap and at least 30 days; empty without a usual gap and for lost and lapsed_occasional.
+
+  - name: fact_customer_concentration_annual
+    description: >
+      Customer concentration by revenue (dashboard 3.2): one row per customer and period with revenue
+      in it. The periods are the calendar years the loaded invoice files cover whole, and the last 12
+      months up to their last day (is_last_12_months), never a part of a year. A storno pair is left
+      out. The top N's share is revenue_cumulative_share at revenue_rank N; the customers bringing
+      80 % of the revenue are the smallest revenue_rank whose revenue_cumulative_share is at least
+      0.8; the Pareto curve is revenue_cumulative_share over customer_cumulative_share. The margin
+      is in mart_margin.fact_customer_margin_concentration_annual (join on period_end and partner_code).
+    columns:
+      - name: period_end
+        description: 31 Dec of a whole year, or the last day of the loaded invoice files for the last 12 months.
+      - name: is_last_12_months
+        description: The 12 months up to the last day of the loaded invoice files (the "now" cards); false for a calendar year.
+      - name: customer_key
+        description: The partner's version at the end of the period (as-was); partner_code joins dim_customer where is_current (as-is).
+      - name: revenue_huf
+        description: The customer's revenue in the period.
+      - name: revenue_rank
+        description: 1 = the largest customer of the period; equal revenue by partner code, so a top 5 is always 5 customers.
+      - name: revenue_share_of_total
+        description: The customer's part of the period's revenue (0–1).
+      - name: revenue_cumulative_share
+        description: The part of this customer and every larger one (0–1); at rank 5, the top 5's share.
+      - name: customer_cumulative_share
+        description: revenue_rank ÷ the period's customers (0–1); the Pareto curve's x.

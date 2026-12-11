@@ -1,0 +1,38 @@
+version: 2
+
+# Stock and supplier orders (slice 5), and the cost that values the stock.
+
+models:
+  - name: stock_level
+    description: >
+      Stock on hand with history (SCD Type 2, not backdated), from keszlet_export: one row per
+      stretch of time in which an item's stock stayed the same. is_tracked false from the full
+      file an item is missing from (no longer exported: stock unknown). A day's stock is the
+      version valid at the end of that day.
+    data_tests:
+      - scd2_valid:
+          arguments:
+            key: [product_code]
+    columns:
+      - name: quantity
+        description: Quantity in stock; NULL while the item is not tracked
+
+  - name: free_supplier_order
+    description: >
+      Open supplier orders not reserved for a customer order, with history (SCD Type 2, not
+      backdated), from szabad_szr_export. An item missing from a file has 0 open from then on.
+      Only the orders entered in ACTUAL: a lower bound.
+    data_tests:
+      - scd2_valid:
+          arguments:
+            key: [product_code]
+
+  - name: product_cost
+    description: >
+      The weighted average purchase cost of each item with history (SCD Type 2, not backdated),
+      from cikk_export: what ACTUAL values its stock at. NULL = never bought (the last purchase
+      price is then the fallback). A cost: only mart_margin reads it.
+    data_tests:
+      - scd2_valid:
+          arguments:
+            key: [product_code]

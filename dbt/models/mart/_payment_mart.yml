@@ -1,0 +1,56 @@
+version: 2
+
+# Payments (slice 4). fact_invoice carries each invoice's payment state (see _invoice_mart.yml);
+# fact_payment has the payments themselves.
+
+models:
+  - name: fact_payment
+    description: >
+      One row per payment: each time an invoice's paid amount changed. Money received per day or
+      month = sum(amount_huf) by paid_on over every row (storno pairs cancel out; advance invoices,
+      is_advance_invoice, are only here). Gross. paid_on_known false: a booking day, not the payment
+      day. customer_key: the partner's version on the invoice's fulfilment date (as-was).
+    columns:
+      - name: matched_at
+        description: When the payment was matched to the invoice in ACTUAL (Pontozás ideje); when we learnt of it. Before 2023 the day only (midnight).
+      - name: amount_huf
+        description: amount × the invoice's own rate (Összeg HUF / Összeg), exact.
+
+  - name: fact_customer_payment_score
+    description: >
+      How each customer pays, one row per current customer: its invoices on credit due within a year
+      (payment_score_window_days) before the last day payments are known, each paid on time (within
+      payment_grace_days of the due date), paid late, or open and overdue; open ones not yet due are
+      not judged. The finance dashboard's expected payments and the customer lookup use it.
+    columns:
+      - name: partner_code
+        data_tests: [unique, not_null]
+      - name: as_of_date
+        description: The last day the loaded payment files cover; the window and the overdue days are as of then.
+      - name: judged_invoice_count
+        description: on_time_count + late_paid_count + overdue_open_count.
+      - name: on_time_share
+        description: on_time_count / judged_invoice_count (0.9 = 90 %); NULL with nothing judged.
+      - name: avg_days_late
+        description: The average days late of the invoices paid late (rounded to 0.1); NULL if none.
+      - name: payment_rating
+        description: "too_few | reliable | mixed | late (limits: payment_score_* variables; labels: seed payment_rating)"
+
+  - name: fact_invoice_to_settle
+    description: >
+      Invoices for finance to settle in ACTUAL (the finance dashboard): open more than
+      settle_after_days (90) past due although not on credit (cash on delivery, card, prepaid), or
+      an invoice or its storno not matched against each other. Not receivables to chase: an open
+      invoice on credit stays in the aging (fact_invoice) however old. The build warns while the
+      list has rows (invoices_to_settle). Look the rest up in ACTUAL, or in fact_invoice by
+      invoice_number.
+    columns:
+      - name: invoice_number
+        description: The invoice to look up in ACTUAL.
+      - name: settle_reason
+        description: >
+          not_on_credit_open: cash on delivery, card or prepaid, still open (the courier's or the
+          terminal's money not matched, a refused delivery, a booking gap); storno_pair_open: an
+          invoice or its storno, not matched against each other.
+      - name: has_payment_record
+        description: False when the invoice is in no loaded payment file (open in full).

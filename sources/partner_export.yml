@@ -1,0 +1,222 @@
+# Source contract: partner_export
+
+# ── INVENTORY ───────────────────────────────────────────────────────────
+
+source_id: partner_export
+description: >
+  Partner master data with addresses, contacts, extra partner groups
+  and contract fixed prices.
+system: actual
+export_method: scheduled
+how_to_export: "Webáruház kapcsolat modul → export\\out"
+file_name: partner_export.xml
+file_pattern: partner_export_{ts}.xml
+
+format: xml
+encoding: ISO-8859-2
+xml:
+  root: partners
+  record: partner
+  lists:                            # containers whose children always become arrays
+    - partnergroups
+    - partneraddresses
+    - partnercontacts
+number_format: 25123.0000
+date_format: null
+
+grain: >
+  One partner, with nested addresses, contract fixed prices and extra
+  partner groups.
+load_type: delta
+window: >
+  Partners with a central email whose data was modified in the last
+  X days (Rendszer paraméterek → Webáruház → Export → Partner exportnál
+  vizsgálat (nap); default 5, proposed 7). The webshop does not import
+  this file, so X affects only the BI. A changed partner appears in
+  every file until the change leaves the window.
+full_load: >
+  Set X to 9999 for one run, or use a manual [Export] if it ignores X
+  (CHECK). Anonymise it with --full, which names it
+  partner_export_full_{ts}.xml. Once for the initial load, then monthly
+  to reconcile. Even a full file holds only the partners with a central
+  email; the others are loaded once from the backfill file (see notes).
+
+keys:
+  primary: [partner_id]
+  generated: null
+  references:
+    # No outgoing references once the products block is dropped.
+    # partnergroup_id and address_type carry their names in this file
+    # (partnergroup_name, address_type_name).
+ 
+code_lists:
+  - field: price_id                   # same codes in products/product/price_id
+    values:
+      1: HUF price
+      6: EUR price for Hungarian companies paying in EUR
+      8: EUR export price (outside Hungary)
+  - field: payment_method_id         # ACTUAL's payment method id (FizModID); meaning: dbt/seeds/payment_method.csv
+    values:
+      1: Készpénz
+      2: Átutalás
+      3: Utánvét - GLS
+      5: Bankkártya
+      6: Bankkártya POS
+      7: Előre utalás
+      8: Bankkártya - Fizetve
+      9: Bankkártya POS - Fizetve
+      10: Előre utalás - Kiegyenlítve
+ 
+sensitive:
+  # company identity
+  - field: partner_id
+    category: company                 # printed on every invoice: another code of the same shape,
+    rule: partner_code                # the same in every source; the key stays unique
+  - field: name
+    category: company
+    rule: company_name
+    with: {id: partner_id}            # "Partner <pseudonymised code> <legal form>"
+  - field: vatnumber
+    category: company
+    rule: vat_number
+  - field: street
+    category: company
+    rule: street
+  - field: partneraddresses/partneraddress/address_name
+    category: company
+    rule: address_name
+    with: {same_as: name, id: address_id}
+  - field: partneraddresses/partneraddress/street
+    category: company
+    rule: street
+  # personal
+  - field: email
+    category: personal                # central email may be a person's own address
+    rule: partner_email
+    with: {id: partner_id}
+  - field: partneraddresses/partneraddress/email1
+    category: personal
+    rule: secondary_email
+    with: {same_as: email, id: partner_id}
+  - field: partneraddresses/partneraddress/tel1
+    category: personal
+    rule: phone
+  - field: partnercontacts/partnercontact/contact_name
+    category: personal
+    rule: person_name
+  - field: partnercontacts/partnercontact/mobil
+    category: personal
+    rule: phone
+  - field: partnercontacts/partnercontact/tel
+    category: personal
+    rule: phone 
+  - field: partnercontacts/partnercontact/email
+    category: personal
+    rule: person_email
+    with: {name: contact_name}        # email matches the contact's pseudonymised name
+  - field: own_contact_name
+    category: personal                # an employee's name
+    rule: person_name                 # same employee → same pseudonym in every file
+  # free text: replaced as a whole (in production it loads unchanged)
+  - field: description
+    category: free_text
+    rule: placeholder                 # any note → "Kedvezmény: X%"; an empty note stays empty
+  # commercial
+  - field: open_invoice_amount
+    category: commercial
+    rule: amount_factor
+    with: {per: partner_id}           # same factor as this partner's invoices and payments
+
+dropped:
+  - Webpage                           # company identity, not needed
+  - products                          # contract fixed prices — szerzodes_export is authoritative
+  - product                           # same, in case <product> appears without the <products> wrapper
+  - delivery_method_code
+  - only_cash_payment
+  - partneraddresses/partneraddress/address_code
+  - partneraddresses/partneraddress/public_place_*   # split address parts; street has it in one line
+  - partnercontacts/partnercontact/street            # not needed; may be a home address
+  - partnercontacts/partnercontact/zipcode
+  - partnercontacts/partnercontact/city
+  - partnercontacts/partnercontact/country
+  - partnercontacts/partnercontact/county
+
+reference_sample:
+  exported_on:  2026-10-13                    # YYYY-MM-DD
+  record_count:  7099                   # search "<partner>" in VS Code, use the result count
+
+notes:
+  - "Customers only: suppliers are not in this export."
+  - "Empty values appear in two ways: some elements are written empty (contact street as <street/>), others are left out entirely (address email1, tel1, district; contact tel, possibly mobil). A field missing from one record is normal; core treats absent and empty alike as NULL."
+  - "Only partners with a central email address are exported. From now on the central email is mandatory (company decision). Partners that have none are loaded once from a backfill file in the same XML structure: tools/partner_backfill.py converts ACTUAL's partner list (Excel) into partner_export_backfill_{ts}.xml (file kind backfill, never full). It has one address and at most one contact per partner, and no address_id, contact_id or own_contact_name. Where the export has codes it has the names from the Excel instead (price_name, payment_method_name, and partnergroup_name without partnergroup_id); dbt matches them to codes (core.partner_observation)."
+  - "So even a full file is not the complete customer list: core never treats a partner missing from a full file as deleted."
+  - "The webshop does not import this file (it imports stock only); it is produced for the BI alone."
+  - "Country appears only inside the addresses, as the name from ACTUAL's country list (not an ISO code). Core takes the partner's country from the default székhely address (type 1), falling back to the default billing address (type 3)."
+  - "Contacts in the real file: contact_id, contact_name, default_contact, position, street, mobil, email (fewer fields than the manual lists)."
+  - "Payment term: stored on the partner in ACTUAL but not exported. Due date = fulfilment date + term, so the term is derived per invoice from vegszamlak (due − fulfilment)."
+  - "credit_limit 0 and price_id 0 mean 'not set' → NULL in core."
+  - "payment_method_id is ACTUAL's own payment method id (FizModID). Several ids mean the same payment type: the '- Fizetve' and '- Kiegyenlítve' variants (8, 9, 10) only tell the customer on the invoice that it is already paid. Names may be renamed in ACTUAL, and the invoice export carries only the name, so names are matched ignoring case, accents, spacing and the kind of dash. The one list of ids, names and types is dbt/seeds/payment_method.csv."
+  - "Extra partner groups (partnergroups) are normally empty; the group that matters is partnergroup_id + partnergroup_name on the partner root."
+  - "description is hand-written; the payment term in it is redundant (see above), so nothing is extracted from it."
+  - "open_invoice_amount is in the export and filled (checked on the full export, 2026-10-13). In a delta file it is stale for every partner not in that file, so core computes the open balance from invoices and payments; the exported value is only a check."
+ 
+open_questions:
+  - "What counts as 'modified' for the window? Test on one partner: change an address, a contact, the partner group — which of them bring the partner into the next file?"
+  - "open_invoice_amount changes with every invoice and payment. Does that count as a modification? (Expected: no — then the value is stale for every partner not in the file.)"
+  - "Does a manual [Export] ignore X and produce a full file?"
+  - "Do the extra partner groups (partnergroups) use the same code list as the main group (partnergroup_id)? Never used so far, so unknown. Until it is known, core keeps them as separate code lists (core.partner_group, core.partner_extra_group). Test: put a test partner into an extra group, export, and compare its id and name with the main groups."
+  - "own_contact_name (not in the manual): our employee responsible for the partner, the one who created it, or the one who saved it last? Test: create a test partner; then edit and save a partner someone else created, and see which name the next export shows."  
+
+# ── FIELDS (phase 2) ────────────────────────────────────────────────────
+
+# ── FIELDS ──────────────────────────────────────────────────────────────
+# The anonymiser passes ONLY what is listed here (plus what it transforms).
+# An element that is neither here nor in `dropped` stops the run.
+# Types describe the meaning; raw stores every value as text.
+
+fields:
+  - {name: partnerid,          type: integer, nullable: false, description: ACTUAL internal partner id}
+  - {name: partner_id,         type: text,    nullable: false, description: partner code with leading zeros (key)}
+  - {name: name,               type: text,    nullable: false, description: partner name}
+  - {name: email,              type: text,    nullable: true,  description: "central email address; always set in ACTUAL's export, empty in the backfill file"}
+  - {name: partnergroup_id,    type: text,    nullable: true,  description: main partner group code}
+  - {name: partnergroup_name,  type: text,    nullable: true,  description: main partner group name}
+  - {name: price_id,           type: integer, nullable: true,  description: default price column (code list)}
+  - {name: price_name,         type: text,    nullable: true,  description: "backfill files only: price column name instead of price_id"}
+  - {name: currency,           type: text,    nullable: true,  description: "currency code (HUF, EUR)"}
+  - {name: zipcode,            type: text,    nullable: true,  description: zip code of the main address}
+  - {name: city,               type: text,    nullable: true,  description: city of the main address}
+  - {name: street,             type: text,    nullable: true,  description: street and number of the main address}
+  - {name: payment_method_id,  type: integer, nullable: true,  description: default payment method (code list)}
+  - {name: payment_method_name, type: text,   nullable: true,  description: "backfill files only: payment method name instead of payment_method_id"}
+  - {name: open_invoice_amount, type: decimal, nullable: true, description: open receivables at export time}
+  - {name: credit_limit,       type: decimal, nullable: true,  description: credit limit; 0 = not set}
+  - {name: vatnumber,          type: text,    nullable: true,  description: tax number}
+  - {name: description,        type: text,    nullable: true,  description: "hand-written note, usually 'Kedvezmény: X% - N nap'"}
+  - {name: own_contact_name,   type: text,    nullable: true,  description: "employee linked to the partner; meaning not documented (owner, creator or last saver?)"}
+
+  - {name: partnergroups/partnergroup/partnergroup_id,   type: text, nullable: true, description: extra partner group code}
+  - {name: partnergroups/partnergroup/partnergroup_name, type: text, nullable: true, description: extra partner group name}
+
+  - {name: partneraddresses/partneraddress/address_id,        type: integer, nullable: true,  description: address id}
+  - {name: partneraddresses/partneraddress/address_name,      type: text,    nullable: true,  description: name on the address}
+  - {name: partneraddresses/partneraddress/address_type,      type: integer, nullable: true,  description: "1 székhely, 2 shipping, 3 billing, 4 other, 5 mailing, 6 site"}
+  - {name: partneraddresses/partneraddress/address_type_name, type: text,    nullable: true,  description: address type name}
+  - {name: partneraddresses/partneraddress/default_address,   type: boolean, nullable: true,  description: default address of its type (0/1)}
+  - {name: partneraddresses/partneraddress/zipcode,           type: text,    nullable: true,  description: zip code}
+  - {name: partneraddresses/partneraddress/city,              type: text,    nullable: true,  description: city}
+  - {name: partneraddresses/partneraddress/district,          type: text,    nullable: true,  description: Budapest district}
+  - {name: partneraddresses/partneraddress/street,            type: text,    nullable: true,  description: street and number in one line}
+  - {name: partneraddresses/partneraddress/country,           type: text,    nullable: true,  description: country name from ACTUAL's country list}
+  - {name: partneraddresses/partneraddress/county,            type: text,    nullable: true,  description: county}
+  - {name: partneraddresses/partneraddress/email1,            type: text,    nullable: true,  description: email on the address}
+  - {name: partneraddresses/partneraddress/tel1,              type: text,    nullable: true,  description: phone on the address}
+
+  - {name: partnercontacts/partnercontact/contact_id,      type: integer, nullable: true, description: contact id}
+  - {name: partnercontacts/partnercontact/contact_name,    type: text,    nullable: true, description: contact person name}
+  - {name: partnercontacts/partnercontact/default_contact, type: boolean, nullable: true, description: default contact (0/1)}
+  - {name: partnercontacts/partnercontact/position,        type: text,    nullable: true, description: "role, e.g. pénzügy"}
+  - {name: partnercontacts/partnercontact/mobil,           type: text,    nullable: true, description: mobile phone}
+  - {name: partnercontacts/partnercontact/tel,             type: text,    nullable: true, description: "landline phone; the element is present only when filled"}  
+  - {name: partnercontacts/partnercontact/email,           type: text,    nullable: true, description: contact email}
+

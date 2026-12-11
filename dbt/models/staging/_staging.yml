@@ -1,0 +1,32 @@
+version: 2
+
+# Tests in this project check what can actually go wrong: a source that breaks its contract,
+# history that does not add up, totals that do not reconcile. What the database or the SQL
+# already guarantees (raw keys, generated row numbers, grouped results) is not tested again,
+# so the pass rate measures something.
+
+models:
+  - name: stg_partner
+    description: >
+      One row per partner per loaded file, typed. For Budapest the city becomes "Budapest" and
+      the district a Roman numeral, taken from the city text or else the postal code (1XXY).
+      credit_limit 0 and price_id 0 (not set) become NULL.
+    columns:
+      - name: row_id
+        description: raw.partner_export row
+      - name: partner_code
+        description: ACTUAL partner code (partner_id in the file); the key
+      - name: partner_internal_id
+        description: ACTUAL internal database id (partnerid in the file); the contract says always set
+        data_tests: [not_null]
+      - name: file_kind
+        description: scheduled | full | range | backfill
+
+  - name: stg_partner_address
+    description: One row per address of a partner per loaded file.
+
+  - name: stg_partner_contact
+    description: One row per contact person of a partner per loaded file.
+
+  - name: stg_partner_group_membership
+    description: One row per extra partner group of a partner per loaded file.

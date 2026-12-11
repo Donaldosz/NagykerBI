@@ -1,0 +1,165 @@
+# Source contract: vegszamla_sorok
+
+# ── INVENTORY ───────────────────────────────────────────────────────────
+
+source_id: vegszamla_sorok
+description: >
+  Customer final invoice lines, one row per line: item, quantity, prices, line amounts, the
+  delivery note the line came from and the item's cost when the invoice was issued. The invoice
+  header (partner, dates, totals) is in vegszamlak.
+system: actual
+export_method: manual
+how_to_export: >
+  Bizonylatkereső, customer invoices with their lines, column layout "vegszamla-sorok-export"
+  (Változat), filtered on the issue date (Kiállítás) for the same period as vegszamlak, exported
+  to Excel. Save it as vegszamla_sorok_<from>-<to>.xlsx next to vegszamlak_<from>-<to>.xlsx (the
+  anonymiser reads the partner of each line from it).
+file_name: null                     # ACTUAL does not name it: the user saves it under file_pattern
+file_pattern: vegszamla_sorok_{from}-{to}.xlsx
+
+format: xlsx
+encoding: UTF-8                     # xlsx is always UTF-8 inside
+xlsx:
+  sheet: null                       # the first sheet ("actual_Bizonylat")
+  header_row: 1
+number_format: "number cells; amounts in the invoice currency, costs in HUF"
+date_format: null                   # the layout has no dates: they come from the header
+
+grain: >
+  One line of a final invoice. Shipping fees and deducted advances (item code Előleg) are lines
+  like any item.
+load_type: append
+window: >
+  The lines of the invoices whose issue date falls in the period of the file name — always the
+  same period as the vegszamlak file. Periods may overlap: core takes all lines of an invoice
+  from the latest file that has it.
+full_load: >
+  The history once, in periods (e.g. one file per year), named by the same pattern.
+
+keys:
+  primary: [Bizonylatszám, S.sz.]   # S.sz. never repeats within an invoice
+  generated: null
+  references:
+    - field: Bizonylatszám
+      to: vegszamlak.Bizonylatszám
+    - field: Cikkszám
+      to: cikk_export.product_id
+    # Bizonylatszám (forrás) names a delivery note, which is not in any export.
+
+lookups:                            # the line has no partner; the amount rules need it
+  - field: Partnerkód
+    from: vegszamlak
+    via: Bizonylatszám
+
+code_lists: null
+
+sensitive:
+  - field: Bizonylatszám
+    category: company
+    rule: document_number           # the same pseudonym as in vegszamlak
+    with: {whole: true}
+  - field: Bizonylatszám (forrás)   # the delivery note: VSl-, VSl2- or VSlE-2026/00066
+    category: company
+    rule: document_number
+    with: {whole: true}
+  - field: Cikkszám
+    category: commercial            # with the item known, the public list price would reveal the
+    rule: item_code                 # real price level; the special items stay: dbt/seeds/special_item.csv
+    with:                           # names them, and every item_code rule keeps the same list
+      keep:
+        - Előleg
+        - Csomagolási költség
+        - Kedvezmény cikk
+        - Kerekítési eltérés
+        - Szállítási költség
+        - Szállítási költség 2
+        - Vámfizetés
+  - field: Megnevezés
+    category: commercial
+    rule: item_name                 # "Termék <hash of the item code>"
+    with: {code: Cikkszám}
+  - field: Egységár                 # list price before discount, or a contract fixed price
+    category: commercial
+    rule: unit_price                 # becomes the anonymised Érték: no discount survives
+    with: {price: Érték, per: Partnerkód, item: Cikkszám}
+  - field: Érték                    # unit price after discount
+    category: commercial
+    rule: amount_exact               # exact and ÷ the item's quantity factor, so Nettó összeg =
+    with: {per: Partnerkód, item: Cikkszám}   # Mennyiség × Érték still holds
+  - field: Mennyiség
+    category: commercial
+    rule: quantity                   # × the item's quantity factor (1, 2, 4 or 5), as in cikk_export
+    with: {item: Cikkszám}
+  - field: Nettó összeg
+    category: commercial
+    rule: amount_exact               # exact, so the lines still add up to the header's totals
+    with: {per: Partnerkód}
+  - field: ÁFA összeg
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}
+  - field: Bruttó összeg
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}
+  - field: Engedmény %              # with the public list price it would give the real price
+    category: commercial
+    rule: blank
+  - field: Sor megjegyzés
+    category: free_text
+    rule: label
+  # costs: × the item's cost factor (below every partner factor) ÷ its quantity factor, as the
+  # purchase prices in cikk_export, so a cost stays below every price charged for the item
+  - field: Utolsó besz.ár
+    category: commercial
+    rule: item_price
+    with: {item: Cikkszám, factor: cost}
+  - field: Mérlegelt átlagár
+    category: commercial
+    rule: item_price
+    with: {item: Cikkszám, factor: cost}
+
+dropped: []                         # the layout holds no header columns: vegszamlak has them
+
+reference_sample:
+  exported_on: 2026-11-14
+  record_count: 6                   # a masked sample; then the saved layout's header row
+
+notes:
+  - "Export with the saved column layout vegszamla-sorok-export: the 18 columns below, no header columns. A file in another layout stops the anonymiser (a header column such as Hová is unknown here), and dbt warns about a lines file without the cost columns (invoice_line_files_have_costs)."
+  - "Nettó összeg = Egységár × Mennyiség × (1 − Engedmény %). Egységár is the list price before the discount, or a contract fixed price (Engedmény % is then 0)."
+  - "Nettó összeg = Mennyiség × Érték exactly, never rounded (measured on 4 956 real lines, 2026-10-22): forint lines can have fractions of a forint. Only the invoice totals in vegszamlak are rounded."
+  - "A deducted advance invoice is a line with item code Előleg ('Előleg áruszállításra'), negative. It is not a sale: revenue is the sum of the other lines. Several advance lines can be on one invoice."
+  - "Shipping methods and the advance are real items with their own codes (they are in the product export); their price is set per invoice."
+  - "Jegyzékszám is the customs tariff number (VTSZ) of a product or the service code (SZJ) of a service such as shipping."
+  - "The line has no partner code: it comes from the vegszamlak row with the same Bizonylatszám. Its dates come from there too."
+  - "Utolsó besz.ár and Mérlegelt átlagár are the item's last purchase price and weighted average cost when the invoice was issued, always in HUF and for one unit of the line's unit (EUR invoices too). ACTUAL's margin report uses Mérlegelt átlagár. Shipping lines have no cost in ACTUAL (0)."
+  - "On a storno invoice the quantities and amounts are negative and the unit costs positive; the costs are probably those of the storno's date."
+  - "Bizonylatszám (forrás) is the delivery note the line was invoiced from: every invoice is made from a delivery note, which is what reduces the stock. VSl- (HUF invoices), VSl2- (EU, EUR), VSlE- (export, outside the EU). On a weekly collective invoice (VGy) every line carries its own delivery note. The cell has trailing spaces."
+
+open_questions: []
+
+# ── FIELDS ──────────────────────────────────────────────────────────────
+# The anonymiser passes ONLY what is listed here (plus what it transforms).
+# A column that is neither here nor in `dropped` stops the run.
+# Types describe the meaning; raw stores every value as text.
+
+fields:
+  - {name: Bizonylatszám,          type: text,    nullable: false, description: invoice number (key part 1)}
+  - {name: S.sz.,                  type: integer, nullable: false, description: line number within the invoice (key part 2)}
+  - {name: Bizonylatszám (forrás), type: text,    nullable: true,  description: the delivery note the line came from}
+  - {name: Cikkszám,               type: text,    nullable: true,  description: item code}
+  - {name: Megnevezés,             type: text,    nullable: true,  description: item name on the invoice}
+  - {name: Egységár,               type: decimal, nullable: true,  description: unit price before the line discount}
+  - {name: Érték,                  type: decimal, nullable: true,  description: unit price after the line discount}
+  - {name: Mennyiség,              type: decimal, nullable: true,  description: quantity}
+  - {name: M.E.,                   type: text,    nullable: true,  description: "unit (db, m, …)"}
+  - {name: ÁFA %,                  type: decimal, nullable: true,  description: VAT rate}
+  - {name: Nettó összeg,           type: decimal, nullable: false, description: net line amount}
+  - {name: ÁFA összeg,             type: decimal, nullable: false, description: VAT of the line}
+  - {name: Bruttó összeg,          type: decimal, nullable: false, description: gross line amount}
+  - {name: Engedmény %,            type: decimal, nullable: true,  description: line discount}
+  - {name: Sor megjegyzés,         type: text,    nullable: true,  description: line note}
+  - {name: Jegyzékszám,            type: text,    nullable: true,  description: customs tariff (VTSZ) or service (SZJ) number}
+  - {name: Utolsó besz.ár,         type: decimal, nullable: true,  description: the item's last purchase price in HUF per unit when the invoice was issued}
+  - {name: Mérlegelt átlagár,      type: decimal, nullable: true,  description: the item's weighted average cost in HUF per unit when the invoice was issued}

@@ -1,0 +1,51 @@
+version: 2
+
+# Invoices (slice 2). The tests check what the exports must deliver for the invoice to be usable
+# at all; a missing value here is a source problem and stops the models built from it.
+
+models:
+  - name: stg_invoice
+    description: >
+      One row per invoice per loaded vegszamlak file, typed. Dates from YYYY.MM.DD., Fizetve
+      (Igen/Nem) as paid_at_export, the shipping address (Cím (hová)) split into name, country,
+      postal code, city and street. Amounts exact, in the invoice currency and in HUF.
+    columns:
+      - name: invoice_number
+        description: Bizonylatszám; the key
+      - name: invoice_prefix
+        description: the invoice type from the number (VSz, VSzD, Exp, VGy)
+      - name: invoice_year
+        description: the year from the number (VSz-2026/00101 → 2026); with the prefix, the series
+      - name: invoice_seq
+        description: >
+          the sequence number within the series (VSz-2026/00101 → 101), which runs 1, 2, 3, …
+          without gaps (invoice_numbers_continuous); NULL for a number of another shape
+      - name: partner_code
+        data_tests: [not_null]
+      - name: issue_date
+        data_tests: [not_null]
+      - name: fulfilment_date
+        data_tests: [not_null]
+      - name: currency
+        data_tests: [not_null]
+      - name: rate
+        description: Árfolyam; 1 for HUF
+        data_tests: [not_null]
+      - name: paid_at_export
+        description: Fizetve when the file was exported; it changes later and is not a payment record
+      - name: storno_sign
+        description: "Típus (sztornó<0): 0 normal, 1 cancelled original, -1 storno invoice"
+
+  - name: stg_invoice_line
+    description: >
+      One row per invoice line per loaded vegszamla_sorok file, typed. Amounts exact: a line is
+      Mennyiség × Érték, never rounded.
+    columns:
+      - name: invoice_number
+        data_tests: [not_null]
+      - name: line_no
+        description: S.sz., the line's number on its invoice
+        data_tests: [not_null]
+      - name: net
+        description: Nettó összeg, in the invoice currency
+        data_tests: [not_null]

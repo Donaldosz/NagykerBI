@@ -1,0 +1,5 @@
+payment_timing,payment_timing_name,description
+in_advance,Előre,"Paid before the invoice: an advance deducted, a transfer in advance (Előre utalás), a transfer due on or before its fulfilment or issue day, or an online card payment"
+on_credit,Hitelre,A transfer (Átutalás) due after its fulfilment and issue day
+cash_on_delivery,Utánvét,Paid to the courier on delivery
+immediate,Azonnal,"Cash or a card terminal, at the counter"

@@ -1,0 +1,135 @@
+# Source contract: vevoi_szamlak_teljesitesei
+
+# ── INVENTORY ───────────────────────────────────────────────────────────
+
+source_id: vevoi_szamlak_teljesitesei
+description: >
+  How far each customer invoice is paid: one row per invoice whose payment was matched (pontozott)
+  in the period, with the amount still to pay (Egyenleg), the date of its latest payment and the
+  time it was matched. Final invoices and advance invoices (VSzE).
+system: actual
+export_method: manual
+how_to_export: >
+  Vevői számlák teljesítései list, column layout "fizetes-export" (Változat), filtered on the
+  matching time (Pontozás ideje) for the period, exported to Excel. Save it as
+  vevoi_szamlak_teljesitesei_<from>-<to>.xlsx (dates YYYYMMDD, both included), e.g.
+  vevoi_szamlak_teljesitesei_20261110-20261116.xlsx.
+file_name: null                     # ACTUAL does not name it: the user saves it under file_pattern
+file_pattern: vevoi_szamlak_teljesitesei_{from}-{to}.xlsx
+
+format: xlsx
+encoding: UTF-8                     # xlsx is always UTF-8 inside
+xlsx:
+  sheet: null                       # the first sheet ("Vevői számlák teljesítései")
+  header_row: 1
+number_format: "number cells; HUF columns in whole forints, currency columns with up to 2 decimals"
+date_format: "text YYYY.MM.DD. (Pontozás ideje: YYYY.MM.DD. H:MM:SS, the hour without a leading zero; before 2023 YYYY.MM.DD. only)"
+             # read by hu_date / hu_timestamp in dbt/macros/source_formats.sql: any other format stops the build
+
+grain: >
+  One invoice as it stood when the file was exported: its total, the amount still to pay and the
+  amounts matched so far. Not one payment: a later payment changes the same row.
+load_type: append
+window: >
+  The invoices whose latest matching (Pontozás ideje) falls in the period of the file name. Every
+  later payment or matching (also an exchange-difference line) moves Pontozás ideje and Fizetés
+  dátum to the latest one, so the invoice appears again in a later file: core keeps every file and
+  reads each invoice's history from them (newest Pontozás ideje = current state). An invoice never
+  matched is in no file. Daily: the last few days, like the invoices; overlaps are harmless.
+full_load: >
+  The history once, in periods by Pontozás ideje (e.g. one file per year; the server's load decides
+  the size), named by the same pattern. Each invoice appears in the period of its latest matching.
+
+keys:
+  primary: [Számlaszám]
+  generated: null
+  references:
+    - field: Számlaszám             # a final invoice; an advance invoice (VSzE) is in no other export
+      to: vegszamlak.Bizonylatszám
+    - field: Partnerkód
+      to: partner_export.partner_id
+
+lookups: []
+
+code_lists: null
+
+sensitive:
+  # identifiers printed on the invoice: the same pseudonyms as in vegszamlak and partner_export
+  - field: Számlaszám
+    category: company
+    rule: document_number
+    with: {whole: true}
+  - field: Partnerkód
+    category: company
+    rule: partner_code
+  # amounts: the partner's factor, as the invoices', so a payment equals its invoice's Bruttó
+  - field: Összeg
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}
+  - field: Egyenleg
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}
+  - field: Egyenleg HUF
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}
+  - field: Összeg HUF
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}
+  - field: Pontozott összeg (dev.)
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}
+  - field: Pontozott összeg HUF
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}
+
+dropped:                            # not in the layout fizetes-export; dropped if a file has them
+  - Zárt                            # ACTUAL's closed flag: not reliable (also "Nem" at a 0 balance)
+  - ÁFA dátum                       # not used
+  - Egyenleg (dev.)                 # the same as Egyenleg on a foreign-currency invoice, 0 on a HUF one
+  - Partner neve                    # the partner export has it
+
+reference_sample:
+  exported_on: 2026-11-15
+  record_count: 1931                # matched 2026-09-01 – 2026-11-13; ~30 invoices a day
+
+notes:
+  - "Egyenleg is the amount still to pay, always in the invoice's currency (HUF on a HUF invoice, EUR on a EUR one). It is what decides whether an invoice is paid (Egyenleg = 0); a partial payment leaves it positive. Zárt is not reliable and not exported."
+  - "Pontozott összeg (dev.) and Pontozott összeg HUF are always positive, also on a negative (storno) invoice. Pontozott összeg (dev.) is 0 on a HUF invoice."
+  - "Exchange differences: on a EUR invoice paid in full, the HUF side may still be open (Összeg HUF − Pontozott összeg HUF), because the exchange difference between the invoice day and the payment day was not booked. ACTUAL books it automatically today, with the payment's date; about 600 older invoices lack it. It is not an open amount: Egyenleg is 0."
+  - "Pontozás ideje has no time before 2023 (YYYY.MM.DD.): ACTUAL kept only the day then. dbt reads it as midnight (hu_timestamp with allow_date). Two matchings of one invoice on such a day would have the same time; the history exported now has each invoice once, at its latest matching, so it does not happen (fact_payment's primary key would stop the build)."
+  - "Fizetés dátum and Pontozás ideje are always the latest payment's. A manual exchange-difference line (the 2026-09-01 cleanup of old invoices) carries its booking day as Fizetés dátum, not the payment day; the automatic one carries the payment's."
+  - "A storno pair is matched against each other at the same second (both Egyenleg 0, Fizetés dátum the storno's day). Típus does not mark them consistently (an original is sometimes 'Vevői sztornó számla', sometimes 'Vevői számla'; a storno invoice is sometimes matched against the re-issued invoice): which invoice is a storno is read from vegszamlak."
+  - "Cash on delivery, card terminal and cash: Fizetés dátum is when GLS, the terminal or the cash desk settled, not when the customer paid."
+  - "Advance invoices (VSzE, Típus 'Vevői előlegszámla') are here and nowhere else: their payment is the money of the advance-settled final invoice that names them in Előleg számla. Their due date is their issue date."
+  - "The optional columns Tranzakció típus, Pénzeszköz and Fizetés ütemezés are empty in this list; payment by instalments is not used."
+
+open_questions: []
+
+# ── FIELDS ──────────────────────────────────────────────────────────────
+# The anonymiser passes ONLY what is listed here (plus what it transforms).
+# A column that is neither here nor in `dropped` stops the run.
+# Types describe the meaning; raw stores every value as text.
+
+fields:
+  - {name: Pontozás ideje,          type: timestamp, nullable: false, description: "when the latest payment was matched to the invoice (the export filters on it); before 2023 the day only"}
+  - {name: Típus,                   type: text,      nullable: false, description: "Vevői számla, Vevői előlegszámla, Vevői sztornó számla (not reliable for storno)"}
+  - {name: Fizetési mód,            type: text,      nullable: true,  description: the invoice's payment method name}
+  - {name: Számlaszám,              type: text,      nullable: false, description: "invoice number (key); prefix VSz-, VSzD-, Exp-, VGy-, VSzE-"}
+  - {name: Partnerkód,              type: text,      nullable: false, description: partner code with leading zeros}
+  - {name: Kiállítás,               type: date,      nullable: false, description: issue date}
+  - {name: Teljesítés,              type: date,      nullable: false, description: fulfilment date}
+  - {name: Esedékes,                type: date,      nullable: false, description: due date}
+  - {name: Fizetés dátum,           type: date,      nullable: false, description: the date of the latest payment (or exchange-difference line)}
+  - {name: Összeg,                  type: decimal,   nullable: false, description: gross total in the invoice currency (negative on a storno invoice)}
+  - {name: Devizanem,               type: text,      nullable: false, description: "currency (HUF, EUR)"}
+  - {name: Egyenleg,                type: decimal,   nullable: false, description: still to pay, in the invoice currency (0 = paid)}
+  - {name: Egyenleg HUF,            type: decimal,   nullable: false, description: "still to pay in HUF as ACTUAL shows it (the exchange difference included; an overpayment shows 0)"}
+  - {name: Összeg HUF,              type: decimal,   nullable: false, description: gross total in HUF}
+  - {name: Pontozott összeg (dev.), type: decimal,   nullable: false, description: matched so far in the invoice currency (0 on a HUF invoice; always positive)}
+  - {name: Pontozott összeg HUF,    type: decimal,   nullable: false, description: matched so far in HUF (always positive)}

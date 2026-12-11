@@ -1,0 +1,36 @@
+version: 2
+
+# Costs and margins in the customer lookup, for management and finance only (lookup_api_margin,
+# sql/026_lookup_roles.sql). From mart_margin, and the items' cost history from core.
+
+models:
+  - name: lookup_invoice_line_margin
+    description: The cost and margin of every revenue line; margin_share = margin ÷ revenue on lines in the margin.
+
+  - name: lookup_customer_margin
+    description: >
+      A customer's margin over the lookup's window (lookup.date_window), and the revenue the
+      margin leaves out (shipping, services, goods without a cost).
+
+  - name: lookup_customer_month_margin
+    description: >
+      A customer's margin per calendar month over the months of lookup.customer_month, counted as
+      lookup_customer_margin counts it; only months with lines in the margin.
+
+  - name: lookup_item_margin
+    description: >
+      An item's costs now (weighted average, last purchase price, since when), its margin on the list
+      price, and its margin over the lookup's window (storno pairs left out). One row per current item.
+    columns:
+      - name: list_margin_share
+        description: (list price − cost) ÷ list price, on the weighted average cost, else the last purchase price.
+
+  - name: lookup_item_month_margin
+    description: >
+      An item's margin per calendar month over the months of lookup.item_month, storno pairs left
+      out; only months with lines in the margin.
+
+  - name: lookup_item_customer_margin
+    description: >
+      The margin of each of an item's buyers (lookup.item_customer) over the lookup's window, storno
+      pairs left out; NULL without lines in the margin.

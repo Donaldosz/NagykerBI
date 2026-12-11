@@ -1,0 +1,26 @@
+version: 2
+
+# Stock (slice 5) for everyone: quantities only. Values are costs: mart_margin.fact_stock_month_end.
+
+models:
+  - name: fact_stock_current
+    description: >
+      Stock now: one row per current item of dim_product (placeholders too), with its stock from the
+      newest stock data and its open supplier orders not reserved for a customer order (a lower
+      bound: only the orders entered in ACTUAL). is_stock_tracked false lists the items without
+      stock data. last_sale_date for dead stock (in stock, no sale for long).
+    columns:
+      - name: is_stock_tracked
+        description: The item is in the newest stock data (not in it — or missing from the newest full stock file — means its stock is unknown).
+      - name: stock_qty
+        description: Quantity in stock at the newest stock file; NULL when not tracked.
+      - name: stock_since
+        description: The day the quantity was first seen as it is now.
+      - name: stock_known_at
+        description: The export time of the newest stock file (the same on every row).
+      - name: free_order_qty
+        description: Open supplier orders that no customer order has reserved; only the orders entered in ACTUAL; 0 if none.
+      - name: free_order_since
+        description: The day that quantity was first seen; NULL if the item was never on such an order.
+      - name: last_sale_date
+        description: The newest fulfilment day of a goods line of the item (storno pairs left out).

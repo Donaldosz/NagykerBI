@@ -1,0 +1,180 @@
+# Source contract: vegszamlak
+
+# ── INVENTORY ───────────────────────────────────────────────────────────
+
+source_id: vegszamlak
+description: >
+  Customer final invoices, one row per invoice (header level): dates, partner, payment method,
+  amounts in the invoice currency and in HUF, storno links, advance invoice, shipping.
+system: actual
+export_method: manual
+how_to_export: >
+  Bizonylatkereső, customer invoices, column layout "vegszamla-export" (Változat), filtered on
+  the issue date (Kiállítás) for the period, exported to Excel. Save it as vegszamlak_<from>-<to>.xlsx (dates YYYYMMDD, both included),
+  e.g. vegszamlak_20261013-20261019.xlsx, and export vegszamla_sorok for exactly the same period.
+file_name: null                     # ACTUAL does not name it: the user saves it under file_pattern
+file_pattern: vegszamlak_{from}-{to}.xlsx
+
+format: xlsx
+encoding: UTF-8                     # xlsx is always UTF-8 inside
+xlsx:
+  sheet: null                       # the first sheet (Excel cuts its name: "Bizonylat kereső -  Vevői száml")
+  header_row: 1
+number_format: "number cells; HUF columns in whole forints, currency columns with 2 decimals"
+date_format: "text YYYY.MM.DD. (Létrehozva: YYYY.MM.DD. H:MM:SS, the hour without a leading zero)"
+             # read by hu_date / hu_timestamp in dbt/macros/source_formats.sql: any other format stops the build
+
+grain: >
+  One final invoice: VSz (HUF), VSzD (EUR, Hungary and EU), Exp (EUR, outside the EU) or VGy
+  (weekly collective invoice). Advance invoices (VSzE) and proformas (VPRO) are not in it.
+load_type: append
+window: >
+  The invoices whose issue date falls in the period of the file name. An invoice is issued once
+  and never edited (a correction is a storno invoice), so periods may overlap: core keeps each
+  invoice once, from the latest file. Only Fizetve and the storno columns of an original can
+  differ in a later file. Daily: the last few days (7 proposed; the window can change any time).
+full_load: >
+  The history once, in periods (e.g. one file per year), named by the same pattern.
+
+keys:
+  primary: [Bizonylatszám]
+  sequence: Bizonylatszám           # every series (prefix and year) runs 1, 2, 3, … without gaps:
+                                    # 23/2014. (VI. 30.) NGM rendelet 8. § (1)
+  generated: null
+  references:
+    - field: Partnerkód
+      to: partner_export.partner_id
+    - field: Sztornó számla         # the storno invoice of an original, or the original of a storno
+      to: vegszamlak.Bizonylatszám
+    # Előleg számla names an advance invoice (VSzE), which is not in this export.
+
+code_lists:
+  - field: Típus (sztornó<0)
+    values:
+      0: normal invoice
+      1: cancelled original (a storno invoice exists)
+      -1: storno invoice (negative amounts)
+
+sensitive:
+  # identifiers printed on the invoice: others of the same shape, the same in every file and source
+  - field: Bizonylatszám
+    category: company
+    rule: document_number            # VSz-2026/00101 → VSz-2026/<other sequence>: type and year kept
+    with: {whole: true}
+  - field: Partnerkód
+    category: company
+    rule: partner_code               # the same pseudonym as partner_id in partner_export
+  - field: Sztornó számla
+    category: company
+    rule: document_number
+    with: {whole: true}
+  - field: Előleg számla
+    category: company
+    rule: document_number
+    with: {whole: true}
+  - field: Sztornó státusz
+    category: company
+    rule: document_number            # the invoice number inside the text
+  - field: Bizonylatszám 2.
+    category: company                # an order number (webshop, the customer's own, ERP); its content
+    rule: label                      # does not matter in the university phase
+  - field: Hová
+    category: company
+    rule: company_name
+    with: {id: Partnerkód}
+  - field: Cím (hová)                # shipping address; may be a person's home
+    category: company
+    rule: address_line
+    with: {same_as: Hová}
+  - field: Létrehozta
+    category: personal               # the employee who issued the invoice
+    rule: person_name
+  - field: Ügynök
+    category: personal               # agent / segment label; some contain a person's name
+    rule: label
+  - field: Megjegyzés
+    category: free_text              # in production it loads unchanged
+    rule: label
+  - field: Belső megjegyzés
+    category: free_text              # the internal note; in production it loads unchanged
+    rule: label
+  - field: Nettó                      # recomputed from the anonymised lines, rounded as the ERP does
+    category: commercial
+    rule: line_total
+    with: {lines: vegszamla_sorok, sum: Nettó összeg, via: Bizonylatszám, currency: Deviza, decimals: {HUF: 0, other: 2}}
+  - field: Bruttó
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}          # the partner's factor: invoices, lines, payments and balance agree
+  - field: Nettó HUF
+    category: commercial
+    rule: line_total
+    with: {lines: vegszamla_sorok, sum: Nettó összeg, via: Bizonylatszám, rate: Árfolyam, decimals: 0, check_slack: 1}
+  - field: Áfa HUF
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}
+  - field: Bruttó HUF
+    category: commercial
+    rule: amount_factor
+    with: {per: Partnerkód}
+
+dropped:
+  - Ikon                            # always empty; the export cannot leave it out
+
+reference_sample:
+  exported_on: 2026-10-19
+  record_count: 8                   # invented sample rows
+
+notes:
+  - "All KPIs, revenue and prices are net (Nettó), never gross."
+  - "Amounts are in the invoice currency (Deviza) with its rate (Árfolyam, 1 for HUF); Nettó HUF, Áfa HUF and Bruttó HUF are the ERP's rounded forint amounts. No MNB rate is needed."
+  - "Rounding, measured on 832 real invoices (2026-10-22): Nettó is the sum of the lines' Nettó összeg rounded once, half away from zero, to whole forints for HUF and to cents otherwise; Nettó HUF is that unrounded sum × Árfolyam, rounded to whole forints. The lines themselves are never rounded."
+  - "Exceptions to the Nettó HUF rule, measured on the history 2018–2026 (2026-11-24): every HUF invoice (about 83 600) keeps it; 18 of about 4 500 EUR invoices (2021–2026) have 1 Ft more, each with an unrounded value just below half a forint, never 1 Ft less. How ACTUAL arrives at them is not known (rounding each line, Nettó × Árfolyam and single-precision arithmetic were tried and do not fit). Accepted: invoice_net_huf_matches_lines allows exactly 1 Ft further from zero, and the anonymiser's check of the real totals too (check_slack: 1); revenue is computed from the lines, 1 Ft below ACTUAL's total on such an invoice."
+  - "Storno: an original that is cancelled later keeps 'Normál számla' in the file of its own issue date; the storno invoice (Típus -1, negative amounts) names it in Sztornó számla. Whether an invoice is cancelled is therefore read from the storno invoices. The reason is written in Megjegyzés."
+  - "Advance invoices: when an advance invoice (VSzE) is deducted, the final invoice has an advance line (item code Előleg, negative) and Előleg számla names one advance invoice — only one even if several were deducted. Nettó, Nettó HUF and the other totals are then 0 (or the remainder): revenue comes from the item lines, never from these totals."
+  - "Fizetve is the paid status at export time; it changes later and is not a payment record (payments: vevoi_szamlak_teljesitesei)."
+  - "VSz5: one invoice and its storno in a series opened by mistake (a mistyped prefix). dbt/seeds/invoice_type.csv types it as a normal HUF invoice (Vevői számla)."
+  - "VGy (weekly collective invoice): Teljesítés is the date of the partner's last delivery note of the week; revenue of these partners appears once a week."
+  - "Bizonylatszám 2. holds an order number when filled: the webshop's, the customer's own, or an ERP order (VR-…). Webshop and offline invoices cannot be told apart from this export."
+  - "Payment method is a name only (lower case, e.g. 'átutalás'); it is matched to dbt/seeds/payment_method.csv in dbt. Whether an invoice was paid in advance is derived per invoice, not read from the name."
+  - "Cím (hová) is the shipping address, often different from the billing address: '<name> - <country code> <postal code> <city>, <street>'."
+  - "Belső megjegyzés is the internal note, not printed on the invoice: system entries (a proforma closed, with its time and VPRO number) and anything the staff type (a payment provider such as Barion or Stripe, internal information the customer must not see). In the layout from 2026-11-14 on."
+
+open_questions: []
+
+# ── FIELDS ──────────────────────────────────────────────────────────────
+# The anonymiser passes ONLY what is listed here (plus what it transforms).
+# A column that is neither here nor in `dropped` stops the run.
+# Types describe the meaning; raw stores every value as text.
+
+fields:
+  - {name: Bizonylat típus,   type: text,      nullable: false, description: "invoice type: Vevői számla, Vevői deviza számla, Gyűjtőszámla, …"}
+  - {name: Bizonylatszám,     type: text,      nullable: false, description: "invoice number (key); prefix VSz-, VSzD-, Exp-, VGy-"}
+  - {name: Bizonylatszám 2.,  type: text,      nullable: true,  description: "order number: webshop, customer's own or ERP order"}
+  - {name: Kiállítás,         type: date,      nullable: false, description: issue date (the export filters on it)}
+  - {name: Teljesítés,        type: date,      nullable: false, description: fulfilment date (revenue date); may precede the issue date}
+  - {name: Esedékes,          type: date,      nullable: false, description: due date}
+  - {name: Hová,              type: text,      nullable: false, description: partner name}
+  - {name: Partnerkód,        type: text,      nullable: false, description: partner code with leading zeros}
+  - {name: Fizetési mód,      type: text,      nullable: true,  description: payment method name}
+  - {name: Nettó,             type: decimal,   nullable: false, description: net total in the invoice currency}
+  - {name: Deviza,            type: text,      nullable: false, description: "currency (HUF, EUR)"}
+  - {name: Bruttó,            type: decimal,   nullable: false, description: gross total in the invoice currency}
+  - {name: Előleg számla,     type: text,      nullable: true,  description: an advance invoice deducted on this invoice (VSzE-…)}
+  - {name: Megjegyzés,        type: text,      nullable: true,  description: "note printed on the invoice (HTML-like); storno reason"}
+  - {name: Belső megjegyzés,  type: text,      nullable: true,  description: internal note (not printed)}
+  - {name: Árfolyam,          type: decimal,   nullable: false, description: exchange rate of the invoice (1 for HUF)}
+  - {name: Nettó HUF,         type: decimal,   nullable: false, description: net total in HUF (ERP, rounded)}
+  - {name: Áfa HUF,           type: decimal,   nullable: false, description: VAT in HUF (ERP, rounded)}
+  - {name: Bruttó HUF,        type: decimal,   nullable: false, description: gross total in HUF (ERP, rounded)}
+  - {name: Ügynök,            type: text,      nullable: true,  description: agent / segment label}
+  - {name: Fizetve,           type: text,      nullable: true,  description: "paid at export time (Igen/Nem)"}
+  - {name: Cím (hová),        type: text,      nullable: true,  description: shipping address in one line}
+  - {name: Létrehozva,        type: timestamp, nullable: false, description: when the invoice was created}
+  - {name: Létrehozta,        type: text,      nullable: true,  description: user who created it}
+  - {name: Össz. súly,        type: decimal,   nullable: true,  description: total weight}
+  - {name: Szállítási mód,    type: text,      nullable: true,  description: "shipping method (GLS, Személyes átvétel, …)"}
+  - {name: Sztornó státusz,   type: text,      nullable: true,  description: "Normál számla / Sztornózott számla (…) / Sztornó számla (…)"}
+  - {name: Sztornó számla,    type: text,      nullable: true,  description: the counterpart invoice of a storno pair}
+  - {name: Típus (sztornó<0), type: integer,   nullable: false, description: "0 normal, 1 cancelled original, -1 storno invoice"}

@@ -1,0 +1,7 @@
+# Never sent to the pages' Docker build (frontend/Dockerfile): installed packages and earlier builds
+# from this machine (the build installs and builds its own), generated types.
+node_modules/
+dist/
+src/api/schema.d.ts
+.env
+.env.*

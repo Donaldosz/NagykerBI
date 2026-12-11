@@ -1,0 +1,33 @@
+# ─── Data: never commit ────────────────────────────────────────────────
+# Real exports live OUTSIDE this repository.
+# Anonymised output, reports and archives live in data/ and are not committed either.
+data/
+*.bak
+
+# ─── Secrets ───────────────────────────────────────────────────────────
+# .env holds the anonymiser's key and the database password.
+.env
+*.key
+
+# ─── Python ────────────────────────────────────────────────────────────
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# ─── The lookup's pages (frontend/): installed packages, builds, generated types ───
+node_modules/
+frontend/dist/
+frontend/src/api/schema.d.ts
+
+# ─── dbt ───────────────────────────────────────────────────────────────
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+
+# ─── Editors / OS ──────────────────────────────────────────────────────
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,41 @@
+version: 2
+
+# Items (slice 3). Keys are declared in the database (post-hooks), so Metabase sees the links.
+
+models:
+  - name: dim_product
+    description: >
+      Item dimension: one row per item version (SCD Type 2) plus placeholder rows for items only
+      invoices know. Item group flattened (main group, level 2 and 3, own group, path), product
+      type, stock levels, substitute group. No costs (margin data: CR10).
+    columns:
+      - name: product_key
+        description: Version key; facts store the version valid on the transaction date.
+        data_tests: [unique]
+      - name: product_code
+        description: >
+          The item's code in this version; join where is_current for the present state. A code
+          renamed since keeps its own rows (see current_product_code).
+      - name: current_product_code
+        description: >
+          The item's code today, on every version: another code when this one was renamed since
+          (core.product_rename). Group by it for an item's whole history across renames.
+        data_tests: [not_null]
+      - name: product_type
+        description: "goods | shipping | service | credit | correction | advance_deduction"
+      - name: main_group_name
+        description: The top level of the item group tree (mostly the supplier or the brand).
+      - name: substitute_group
+        description: The family of interchangeable items (substitute links); NULL if the item has none.
+
+  - name: fact_product_price
+    description: >
+      List and sale prices over time: one row per item, price column and period (valid_from
+      inclusive, valid_to exclusive). Not additive: filter on a date, do not sum across periods.
+    columns:
+      - name: price_id
+        description: The price column (1 HUF list, 6 EUR list, 8 EUR export); negative = its sale price.
+
+  - name: bridge_product_link
+    description: >
+      Links between items (many-to-many), current state: substitute items (1), related products (6).

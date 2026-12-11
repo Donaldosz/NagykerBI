@@ -1,0 +1,55 @@
+# The customer lookup's web server (README, "The customer lookup"): serves the built pages from /srv,
+# passes /api/ to the API, and adds the pages' security headers. The API's answers keep their own.
+#
+# LOOKUP_SITE (.env) is the one address of the lookup: http://localhost:8080 on a development machine;
+# on the server its https:// address, for which Caddy gets and renews the certificate itself and sends
+# plain http to https.
+
+{
+	# no admin endpoint: the configuration changes only with a new image
+	admin off
+}
+
+{$LOOKUP_SITE} {
+	encode zstd gzip
+
+	# No access log on purpose: the API logs every request itself, without the query string (a
+	# search can be a name); a log here would keep the full address. Caddy's own errors and certificate
+	# messages still go to the container's output (docker compose logs caddy).
+
+	header -Server
+	header Strict-Transport-Security "max-age=31536000"
+
+	@pages not path /api/*
+	header @pages {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		Cross-Origin-Opener-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+	}
+
+	# The API (in the Compose network, never published). Caddy replaces any X-Forwarded-For the
+	# browser sends with the real address: it trusts no proxy in front of itself.
+	handle /api/* {
+		reverse_proxy {$LOOKUP_API_UPSTREAM:api:8000}
+	}
+
+	# Built files: their names change with their content, so they can be kept for a year; a missing
+	# one is a 404, never the start page.
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Everything else: the file if it exists, otherwise the start page (the pages read the address
+	# themselves); always checked for a newer version.
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

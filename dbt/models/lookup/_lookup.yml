@@ -1,0 +1,114 @@
+version: 2
+
+# The customer lookup's schema (M4): what every employee may see in the lookup, read by its API only
+# (lookup_api, sql/026_lookup_roles.sql), never by Metabase. Thin selections from core and the
+# marts, shaped for the API's questions and indexed for "one customer at a time": the logic stays
+# in the marts. Current state only. The table names are the aliases (lookup.customer, …).
+
+models:
+  - name: lookup_customer
+    description: >
+      One row per current customer (placeholders too): the mart's customer with the central email,
+      street and tax number from core, search keys, payment term, recent revenue and payment score.
+    columns:
+      - name: partner_code
+        data_tests: [not_null]
+      - name: name_key
+        description: The name as normalise_name compares it; the API searches with strpos(name_key, lookup.name_key(text)).
+      - name: vat_key
+        description: The tax number's digits only.
+      - name: payment_term_days
+        description: The payment term of the newest invoice on credit; NULL if none.
+      - name: revenue_recent_huf
+        description: Revenue fulfilled within the lookup's window (lookup.date_window); revenue_previous_huf within the window before it.
+
+  - name: lookup_customer_contact
+    description: Only the default and the finance contact of each customer (core.partner_contact has all).
+
+  - name: lookup_customer_balance
+    description: >
+      What each customer owes per invoice currency (every open invoice); overdue = past the due date
+      on an invoice that counts for lateness (on credit), so an unsettled cash-on-delivery or card
+      invoice is open but never overdue.
+
+  - name: lookup_customer_open_item
+    description: The open invoices with days past due and aging band (mart.fact_invoice), as of payments_known_until.
+
+  - name: lookup_customer_invoice
+    description: Every invoice, for a customer's invoice list.
+
+  - name: lookup_invoice_line
+    description: >
+      The lines of every invoice, without costs. item_code as invoiced; product_code the item's
+      code today (the item page's code), another one after a rename.
+
+  - name: lookup_recent_sales
+    description: >
+      Ephemeral (no table): one row per customer and item over the goods sold (macro sold_lines:
+      storno pairs left out) within the lookup's window (lookup.date_window). Ranked by
+      lookup_customer_top_item and lookup_item_customer, so both count the same way.
+
+  - name: lookup_customer_top_item
+    description: >
+      The goods a customer bought within the lookup's window, the first lookup_top_items by number
+      of invoices and by revenue; a rank is NULL outside its top list.
+    columns:
+      - name: last_net_unit_price
+        description: net ÷ quantity on the newest line, in last_currency — what they last paid per unit after the discount.
+
+  - name: lookup_customer_month
+    description: >
+      A customer's revenue per calendar month (revenue_huf of fact_invoice by fulfilment month), the
+      24 months up to the reference day's month, 0 in a month without; for the chart that compares
+      each of the last 12 months with the same month a year earlier.
+    columns:
+      - name: is_partial
+        description: The reference day's month, not over yet.
+
+  - name: lookup_customer_lapsed_item
+    description: >
+      What a customer bought regularly but no longer: on at least lapsed_min_invoices invoices within
+      the lookup's window before the last lapsed_quiet_days up to the reference day, and not at all
+      in those days; the first lapsed_items per customer, the most invoices first.
+
+  - name: lookup_item_customer
+    description: >
+      An item's buyers over the lookup's window, the first lookup_top_items by number of invoices and
+      by quantity; a rank is NULL outside its list.
+
+  - name: lookup_item_month
+    description: >
+      An item's sales (quantity, revenue) per calendar month, the 12 months up to the reference
+      day's month, 0 in a month without; only items that sold in any of them.
+    columns:
+      - name: is_partial
+        description: The reference day's month, not over yet.
+
+  - name: lookup_item_substitute
+    description: >
+      An item's substitutes: the other items of ours in its substitute group (core.substitute_group).
+      A substitute in no item file and on no invoice is left out.
+
+  - name: lookup_item
+    description: >
+      Every current item with its list price (price column 1), its EUR export price (column 8) and
+      stock (previous day's closing stock, from mart.fact_stock_current; NULL when not tracked).
+      Only today's codes: a code renamed since is in former_codes of its item.
+    columns:
+      - name: code_key
+        description: The item code's letters and digits, lower case; the API searches with lookup.code_key(text).
+      - name: former_codes
+        description: The item's old codes (core.product_rename), as invoiced; empty if none.
+      - name: former_code_keys
+        description: The search keys of former_codes; the search finds the item by an old code too.
+
+  - name: lookup_date_window
+    description: >
+      The lookup's window, one row: lookup_window_months up to the reference day (the last day the
+      loaded invoice files cover), the window before it, and the payment score's window in days. The
+      lookup's models count over it; the API sends the lengths to the pages for their labels.
+
+  - name: lookup_freshness
+    description: >
+      The newest data of every loaded source and the age the source_freshness seed allows;
+      known_until, for a source of range files, the last day they cover.

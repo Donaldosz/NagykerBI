@@ -1,0 +1,28 @@
+version: 2
+
+# Stock and supplier orders (slice 5): headerless CSV exports of ACTUAL's webshop module.
+
+models:
+  - name: stg_stock
+    description: >
+      One row per item per loaded keszlet_export file: the stock on hand at the file's export time
+      (the end of the day). The daily files are complete (file_kind full).
+    columns:
+      - name: product_code
+        description: ACTUAL's item code (product_id in the file); the key
+      - name: quantity
+        description: Quantity in stock, in the item's unit
+        data_tests: [not_null]
+
+  - name: stg_free_supplier_order
+    description: >
+      One row per item per loaded szabad_szr_export file: the quantity on open supplier orders that
+      no customer order has reserved. Only the orders entered in ACTUAL: a lower bound.
+    columns:
+      - name: quantity
+        data_tests: [not_null]
+
+  - name: stg_supplier_order_confirmation
+    description: >
+      One row per open confirmed line of a supplier order per loaded visszaigazolas file. Staging
+      only: no model is built on it (one confirmation in 2026; no line id, supplier or order date).

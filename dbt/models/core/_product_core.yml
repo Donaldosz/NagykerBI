@@ -1,0 +1,128 @@
+version: 2
+
+# Items (slice 3). Severity as in _core.yml: error keeps wrong data out of the mart, warn is worth
+# a look. The singular tests are in dbt/tests/: reconcile_product_count (error),
+# invoice_items_known, products_have_known_group, item_group_paths_match (warn).
+
+models:
+  - name: product_change
+    description: >
+      The observations at which an item's content changed (the first one of every item included),
+      in export time order. Late or out-of-order files are placed by their export time.
+
+  - name: product
+    description: >
+      Items with history (SCD Type 2), one row per version. Versioned: everything that describes
+      the item. Prices have their own history (product_price). product_type: special_item seed,
+      else the item group's line type (item_group_line_type seed), else goods.
+    data_tests:
+      - scd2_valid:
+          arguments:
+            key: [product_code]
+    columns:
+      - name: product_key
+        description: Version key (product_code + observed_from). Facts store it for as-was analysis.
+        data_tests: [unique]
+      - name: product_code
+        description: >
+          ACTUAL's item code, the key of the versions. A code renamed in ACTUAL keeps its versions
+          here; core.product_rename says which code the item has today.
+        data_tests:
+          - consistent_per_key:
+              arguments:
+                key: product_internal_id
+              config:
+                severity: warn
+                where: "is_current and in_latest_full_export"
+                meta:
+                  explain: >
+                    Two items of the newest full item file share one internal id (primary_id).
+                    ACTUAL keeps one id per item, so this should not happen. A rename (one code
+                    after the other) is not listed here: core.product_rename joins those.
+                  fix: Look the ids below up in ACTUAL and report them with the rows.
+      - name: product_internal_id
+        description: >
+          ACTUAL's internal id (primary_id); it stays when ACTUAL renames the item's code
+          (core.product_rename reads renames from it). Warn when a code has two ids: an item
+          deleted and created again under the same code, or a code ACTUAL gave to another item.
+        data_tests:
+          - consistent_per_key:
+              arguments:
+                key: product_code
+              config:
+                severity: warn
+      - name: in_latest_full_export
+        description: The item is in the newest full file; false means it is no longer exported (deleted or renamed).
+
+  - name: product_rename
+    description: >
+      Item codes that are no longer an item's code, with the code the item has today: renames
+      ACTUAL shows (the internal id stayed, found_by item_file) and codes on old invoices only that
+      dbt/seeds/name_alias.csv names (code_list product, found_by name_alias). Invoice lines keep
+      the code as invoiced and group by today's code (product_code).
+    columns:
+      - name: old_code
+        description: A code invoices or older item files have; today it is no item's code.
+        data_tests: [unique, not_null]
+      - name: product_code
+        description: The item's code today.
+        data_tests: [not_null]
+
+  - name: product_price
+    description: >
+      Prices with history per item and price column (SCD Type 2, not backdated). A price missing
+      from a later content of its item has ended (a sale price that is over): no current row.
+    data_tests:
+      - scd2_valid:
+          arguments:
+            key: [product_code, price_id]
+            allow_deleted: true
+      - unique_combination:
+          arguments:
+            columns: [product_code, price_id, valid_from]
+
+  - name: item_group
+    description: >
+      The item group tree, current state from the newest cikkcsoportok file, with level, main
+      group, level 2 and 3 names and the full path of names.
+    columns:
+      - name: group_id
+        data_tests: [unique]
+      - name: group_code
+        description: Items name their group by this code; two groups with one code would multiply items.
+        data_tests: [unique]
+      - name: parent_group_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('item_group')
+                field: group_id
+              config:
+                severity: warn
+
+  - name: product_link
+    description: Links between items from each item's current content, with the link type's name.
+    columns:
+      - name: link_type
+        description: A type missing from the product_link_type seed is new in ACTUAL; add it there.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('product_link_type')
+                field: link_type
+              config:
+                severity: warn
+
+  - name: substitute_group
+    description: >
+      Items connected through substitute links (type 1, either direction, several steps), one row
+      per item; named after the member code first in byte order.
+
+  - name: product_supplier
+    description: Every supplier of every item with its part number, current state; is_default marks the default.
+
+  - name: product_placeholder
+    description: >
+      Items that invoice lines, stock files or open supplier order files name but no loaded item
+      file contains (mostly old, deleted items), with the name of the newest invoice line (none for
+      an item only the stock files know). dim_product adds one row for each.

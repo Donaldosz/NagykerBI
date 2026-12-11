@@ -1,0 +1,148 @@
+# dbt project: builds staging, core and mart from raw.
+# Run it through the wrapper, which reads .env and records every build in meta:
+#   python -m tools.dbt_run build
+name: bi_platform
+version: "1.0.0"
+config-version: 2
+profile: bi_platform
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "logs"]
+
+flags:
+  send_anonymous_usage_stats: false
+  partial_parse: false              # re-read the whole project every run (about 2 s): a partial parse lost
+                                    # the explanations of singular tests after dbt/tests/_tests.yml changed
+
+vars:
+  # The tests do not read these values: they build with their own (TEST_SETTINGS in tests/conftest.py),
+  # so tuning one here never breaks a test. A new var goes into TEST_SETTINGS too.
+  # History bounds. Our history starts with the first export we loaded, so the first known
+  # version of a record is assumed to have held since valid_from_min: older invoices still
+  # find a version. observed_from keeps the time it was really first seen.
+  valid_from_min: "1900-01-01 00:00:00+00"
+  valid_to_max: "9999-12-31 00:00:00+00"
+  # Anomaly checks (warn; dbt/tests/anomaly_*.sql): valid data that looks wrong. Defaults, to be
+  # tuned on real data. as_of: the time freshness is measured against (default: now).
+  full_file_min_ratio: 0.9          # a full file with fewer records than this × the previous full file
+  full_file_volume_exempt:          # full files that are lists of open items: they shrink when items arrive
+    - szabad_szr_export
+    - visszaigazolas
+  range_file_min_ratio: 0.3333      # a range file with fewer records per day than this × the usual
+  range_file_min_days: 3            # range files covering fewer days are not compared
+  range_file_history: 10            # "usual": the median of this many previous range files
+  range_file_min_history: 3         # fewer previous files: not compared yet
+  price_jump_max_ratio: 0.5         # a list price moving more than 50 % in one step
+  recent_invoice_days: 30           # invoice_items_known, invoice_partners_known and shipping_addresses_parsed
+                                    # look at this many days before the newest invoice; older rows are expected
+  # Payments (slice 4).
+  payment_date_unknown_after_days: 365   # a foreign-currency payment dated this long after the due date
+                                         # is a booking day (manual exchange-difference cleanup), not a payment day
+  payment_balance_tolerance: 1      # payment_balances_match_amounts: anonymised amounts are rounded one by
+                                    # one, so total − matched may miss the balance by one unit
+  # The country whose counties dbt/seeds/hu_county_region.csv lists, as ACTUAL names it on
+  # addresses. Partners there, or with no country, get a region, and a county the seed lacks warns;
+  # a foreign county (a Romanian megye, a Spanish provincia) is ignored.
+  home_country: "Magyarország"
+  # Revenue target (mart.fact_revenue_pacing): the yearly target is split into months by their
+  # average share of revenue in up to this many earlier full years (every month with revenue);
+  # with none, by weekdays.
+  target_history_years: 3
+  # Stock (slice 5): products_sold_without_stock looks at the items sold within this many days
+  # before the newest invoice.
+  stock_sold_check_days: 365
+  # Payment behaviour per customer (mart.fact_customer_payment_score): the invoices on credit due
+  # within this many days before the last day payments are known; paid up to payment_grace_days
+  # after the due date counts as on time (a transfer sent on the due date is booked 1–2 working
+  # days later); with fewer than payment_score_min_invoices the rating is too_few, else reliable
+  # from payment_score_good_share paid on time, late below payment_score_poor_share, mixed between.
+  payment_score_window_days: 365
+  payment_grace_days: 3
+  payment_score_min_invoices: 3
+  payment_score_good_share: 0.9
+  payment_score_poor_share: 0.5
+  # Invoices to settle (mart.fact_invoice_to_settle, warn test invoices_to_settle): open more than
+  # this many days past due although not on credit (cash on delivery, card, prepaid), or in a
+  # storno pair. Days, not an aging band: the bands of the aging_bucket seed can change freely.
+  settle_after_days: 90
+  # Customer status per month (mart.fact_customer_status_month, dashboard 3.1). Each row compares
+  # the status_window_months up to its period_end (in the newest row to the day: window_start) with
+  # as many before them (the columns say 12m). Bought in the earlier window only: lost, or
+  # lapsed_occasional with at most occasional_max_invoices purchases in all. A customer's usual gap
+  # is the median of the days between its purchase days within the usual_gap_months up to
+  # period_end, given at least usual_gap_min_purchase_days of them; overdue is a customer still
+  # active but silent for more than overdue_gap_factor × that gap and at least overdue_min_days. A
+  # retained customer is growing or declining (dashboard 3.3) when its window's revenue moved more
+  # than growth_stable_band × the earlier window's; otherwise stable.
+  status_window_months: 12
+  occasional_max_invoices: 2
+  usual_gap_months: 24
+  usual_gap_min_purchase_days: 4
+  overdue_gap_factor: 3
+  overdue_min_days: 30
+  growth_stable_band: 0.1
+  # Customer lookup (lookup.date_window): its window is this many months up to the reference day
+  # (the last day the loaded invoice files cover, as the dashboards' Is Last 12 Months), and its
+  # labels say so. Over it: a customer's revenue (and over the window before it), top items and
+  # margin, the first lookup_top_items by number of invoices and by revenue; an item's buyers and
+  # margin. The charts are always 12 calendar months (macro chart_months), not a setting.
+  lookup_window_months: 12
+  lookup_top_items: 20
+  # A customer's lapsed items (lookup.customer_lapsed_item): bought on at least lapsed_min_invoices
+  # invoices within the lookup's window before the last lapsed_quiet_days, and not at all in those
+  # days; the first lapsed_items of each customer.
+  lapsed_quiet_days: 90
+  lapsed_min_invoices: 3
+  lapsed_items: 5
+
+models:
+  bi_platform:
+    # PostgreSQL's JIT compiler costs more than it saves on these queries (measured on
+    # synthetic volume: core.partner 3.1 s with JIT, 0.7 s without), so it is off for dbt.
+    # To measure again: python -m tools.dbt_run build --vars "{pg_jit: on}"
+    +pre-hook: "set jit = {{ var('pg_jit', 'off') }}"
+    staging:
+      +schema: staging
+      +materialized: view
+    core:
+      +schema: core
+      +materialized: table
+    mart:
+      +schema: mart
+      +materialized: table
+      # BI tools read the mart, and only the mart, through bi_reader (sql/013_reader_roles.sql).
+      # Each build recreates the tables, so dbt grants the read right again every time.
+      +grants:
+        select: ["bi_reader"]
+    mart_margin:
+      +schema: mart_margin
+      +materialized: table
+      # Costs and margins: read only through bi_margin_reader (sql/020_margin_roles.sql), never
+      # bi_reader, so Metabase's general connection cannot see them; PostgreSQL enforces it.
+      +grants:
+        select: ["bi_margin_reader"]
+    # The customer lookup's own schemas (sql/026_lookup_roles.sql): read by its API only, never by
+    # Metabase. lookup holds what every employee may see, contacts included; lookup_margin the costs
+    # and margins, for management and finance. Thin selections from core and the marts: the logic
+    # stays in the marts, where the dashboards use it too.
+    lookup:
+      +schema: lookup
+      +materialized: table
+      +grants:
+        select: ["lookup_reader"]
+    lookup_margin:
+      +schema: lookup_margin
+      +materialized: table
+      +grants:
+        select: ["lookup_margin_reader"]
+
+seeds:
+  bi_platform:
+    +schema: core
+    # Seeds are small code lists: drop and reload them on every build, so a seed that gains or loses
+    # a column loads without a manual --full-refresh (a plain reload keeps the old table's columns).
+    +full_refresh: true

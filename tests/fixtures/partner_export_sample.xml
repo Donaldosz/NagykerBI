@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Fully invented test data in the structure of ACTUAL's partner_export.xml.
+     No value here belongs to a real company or person. -->
+<partners>
+	<partner>
+		<partnerid>1001</partnerid>
+		<partner_id><![CDATA[01001]]></partner_id>
+		<name><![CDATA[Alfa Tesztelő Kft.]]></name>
+		<email><![CDATA[info@alfa-tesztelo.invalid]]></email>
+		<partnergroup_id>1</partnergroup_id>
+		<partnergroup_name>Viszonteladó</partnergroup_name>
+		<price_id>1</price_id>
+		<currency>HUF</currency>
+		<zipcode>6000</zipcode>
+		<city>Kecskemét</city>
+		<street>Kőrösi út 17.</street>
+		<description>Kedvezmény: 5% - 30 nap</description>
+		<payment_method_id>2</payment_method_id>
+		<open_invoice_amount>944047</open_invoice_amount>
+		<credit_limit>0.0000</credit_limit>
+		<vatnumber>12345676-2-03</vatnumber>
+		<only_cash_payment>0</only_cash_payment>
+		<Webpage>www.alfa-tesztelo.invalid</Webpage>
+		<products>
+			<product>
+				<cikkid>501</cikkid>
+				<product_id>TESZT-G14</product_id>
+				<vatrate>27.0000</vatrate>
+				<partnerid>1001</partnerid>
+				<price_id>1</price_id>
+				<net_price>1234.0000</net_price>
+				<currency>HUF</currency>
+				<discount_enabled>0</discount_enabled>
+			</product>
+		</products>
+		<partnergroups/>
+		<partneraddresses>
+			<partneraddress>
+				<address_id>7001</address_id>
+				<address_name>Alfa Tesztelő Kft.</address_name>
+				<address_type>1</address_type>
+				<address_type_name>Székhely</address_type_name>
+				<default_address>1</default_address>
+				<zipcode>6000</zipcode>
+				<city>Kecskemét</city>
+				<street>Kőrösi út 17.</street>
+				<country>Magyarország</country>
+				<county>Bács-Kiskun</county>
+				<email1>info@alfa-tesztelo.invalid</email1>
+				<public_place_name>Kőrösi</public_place_name>
+				<public_place_category>út</public_place_category>
+				<public_place_number>17.</public_place_number>
+			</partneraddress>
+			<partneraddress>
+				<address_id>7002</address_id>
+				<address_name>Raktár Lajosmizse</address_name>
+				<address_type>2</address_type>
+				<address_type_name>Szállítási cím</address_type_name>
+				<default_address>1</default_address>
+				<zipcode>6050</zipcode>
+				<city>Lajosmizse</city>
+				<street>Ipartelep utca 3.</street>
+				<country>Magyarország</country>
+				<county>Bács-Kiskun</county>
+				<email1>raktar@alfa-tesztelo.invalid</email1>
+			</partneraddress>
+		</partneraddresses>
+		<partnercontacts>
+			<partnercontact>
+				<contact_id>9001</contact_id>
+				<contact_name>Ördögh Zsuzsanna</contact_name>
+				<default_contact>0</default_contact>
+				<position>pénzügy</position>
+				<street/>
+				<mobil>30/123-4567</mobil>
+				<email>zsuzsanna.ordogh@alfa-tesztelo.invalid</email>
+			</partnercontact>
+			<partnercontact>
+				<contact_id>9002</contact_id>
+				<contact_name>Bíró Levente</contact_name>
+				<default_contact>1</default_contact>
+				<position/>
+				<street>Rákóczi út 5.</street>
+				<mobil>20/765-4321</mobil>
+				<email>levente.biro@alfa-tesztelo.invalid</email>
+			</partnercontact>
+		</partnercontacts>
+	</partner>
+	<partner>
+		<partnerid>2002</partnerid>
+		<partner_id><![CDATA[02002]]></partner_id>
+		<name><![CDATA[Beta Versuchs GmbH]]></name>
+		<email><![CDATA[office@beta-versuchs.invalid]]></email>
+		<partnergroup_id>4</partnergroup_id>
+		<partnergroup_name>Export</partnergroup_name>
+		<price_id>8</price_id>
+		<currency>EUR</currency>
+		<zipcode>1100</zipcode>
+		<city>Wien</city>
+		<street>Laxenburger Straße 200</street>
+		<description>Kedvezmény: 0% - 15 nap</description>
+		<payment_method_id>2</payment_method_id>
+		<credit_limit>15000.0000</credit_limit>
+		<vatnumber>ATU12345678</vatnumber>
+		<only_cash_payment>0</only_cash_payment>
+		<Webpage/>
+		<product>
+			<cikkid>502</cikkid>
+			<product_id>TESZT-M5</product_id>
+			<vatrate>0.0000</vatrate>
+			<partnerid>2002</partnerid>
+			<price_id>8</price_id>
+			<net_price>12.5000</net_price>
+			<currency>EUR</currency>
+			<discount_enabled>0</discount_enabled>
+		</product>
+		<partnergroups>
+			<partnergroup>
+				<partnergroup_id>9</partnergroup_id>
+				<partnergroup_name>Kiemelt</partnergroup_name>
+			</partnergroup>
+		</partnergroups>
+		<partneraddresses>
+			<partneraddress>
+				<address_id>7003</address_id>
+				<address_name>Beta Versuchs GmbH</address_name>
+				<address_type>1</address_type>
+				<address_type_name>Székhely</address_type_name>
+				<default_address>1</default_address>
+				<zipcode>1100</zipcode>
+				<city>Wien</city>
+				<street>Laxenburger Straße 200</street>
+				<county>Wien</county>
+				<country>Ausztria</country>
+			</partneraddress>
+		</partneraddresses>
+		<partnercontacts>
+			<partnercontact>
+				<contact_id>9003</contact_id>
+				<contact_name>Johanna Gruber-Testerin</contact_name>
+				<default_contact>1</default_contact>
+				<position>Einkauf</position>
+				<street/>
+				<mobil>+43 664 1234567</mobil>
+				<email>j.gruber@beta-versuchs.invalid</email>
+			</partnercontact>
+		</partnercontacts>
+	</partner>
+	<partner>
+		<partnerid>3</partnerid>
+		<partner_id><![CDATA[00003]]></partner_id>
+		<name><![CDATA[Kecskés Tihamér Ödön]]></name>
+		<email><![CDATA[tihamer.kecskes@posta.invalid]]></email>
+		<partnergroup_id>3</partnergroup_id>
+		<partnergroup_name>Végfelhasználó</partnergroup_name>
+		<price_id>1</price_id>
+		<currency>HUF</currency>
+		<zipcode>1095</zipcode>
+		<city>Budapest</city>
+		<street>Mester utca 41. 2/7</street>
+		<payment_method_id>1</payment_method_id>
+		<credit_limit>0.0000</credit_limit>
+		<only_cash_payment>1</only_cash_payment>
+		<partnergroups/>
+		<partneraddresses>
+			<partneraddress>
+				<address_id>7004</address_id>
+				<address_name>Kecskés Tihamér Ödön</address_name>
+				<address_type>3</address_type>
+				<address_type_name>Számlázási cím</address_type_name>
+				<default_address>1</default_address>
+				<zipcode>1095</zipcode>
+				<city>Budapest</city>
+				<district>IX.</district>
+				<street>Mester utca 41. 2/7</street>
+				<country>Magyarország</country>
+				<county>Budapest</county>
+				<email1>szamla.kecskes@posta.invalid</email1>
+				<tel1>06-1-234-5678</tel1>
+			</partneraddress>
+		</partneraddresses>
+		<partnercontacts/>
+	</partner>
+</partners>

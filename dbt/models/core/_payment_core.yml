@@ -1,0 +1,27 @@
+version: 2
+
+# Payments (slice 4). The reconciliation and the source checks are singular tests in dbt/tests/
+# (reconcile_payments, payment_balances_match_amounts, paid_invoices_loaded,
+# payments_match_invoices).
+
+models:
+  - name: payment
+    description: >
+      One row each time an invoice's paid amount changed between two of its states in the payment
+      export (final and advance invoices). amount in the invoice's currency, amount_huf at the
+      invoice's own rate; paid_on is Fizetés dátum, matched_at Pontozás ideje. Signed: a storno
+      pair matched against each other cancels out. paid_on_known: false for a foreign-currency
+      payment dated more than var('payment_date_unknown_after_days') after its due date (a booking
+      day). See the comment in payment.sql.
+
+  - name: invoice_payment
+    description: >
+      How far every invoice of core.invoice is paid (gross; Egyenleg decides), its paid date, the
+      exchange difference ACTUAL still shows on a paid foreign-currency invoice (fx_residue_huf),
+      and whether it counts in the lateness measures (lateness_exclusion says why not). See the
+      comment in invoice_payment.sql for the rules.
+    columns:
+      - name: payment_status
+        description: "paid | partially_paid | unpaid"
+      - name: lateness_exclusion
+        description: "NULL (counted) | not_on_credit | storno | paid_by_fulfilment | paid_date_unknown"

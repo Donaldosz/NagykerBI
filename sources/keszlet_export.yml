@@ -1,0 +1,91 @@
+# Source contract: keszlet_export
+
+# ── INVENTORY ───────────────────────────────────────────────────────────
+
+source_id: keszlet_export
+description: >
+  Stock on hand: one line per item that ACTUAL exports for the webshop, with its quantity in stock.
+  The webshop imports it; the BI builds the stock history from it.
+system: actual
+export_method: scheduled
+how_to_export: >
+  Webáruház kapcsolat modul → export\out, at the end of every day. With export file logging on,
+  ACTUAL also copies every export to its log folder (by default c:\temp\log) as
+  keszlet_export_<export time>.csv: use those. The server keeps the copies for 30 days only, and
+  the stock history cannot be exported again later: load (or at least keep) every day's file.
+file_name: keszlet_export.csv
+file_pattern: keszlet_export_{ts}.csv
+
+format: csv
+encoding: ISO-8859-2                # as the other webshop-module exports; every real file so far is plain ASCII
+csv:
+  delimiter: ";"
+  columns: [product_id, quantity, supplier_product_id]   # in file order: the file has no header row
+  trailer: ",*"                     # after the last ';' the export pads the line with commas (see notes)
+number_format: "a decimal comma when not whole: 460, 2,5 (the anonymiser keeps it)"
+                   # read by hu_number in dbt/macros/source_formats.sql: any other shape stops the build
+date_format: null
+
+grain: >
+  One item and its quantity in stock when the file was exported (the end of the day).
+load_type: full
+window: null
+full_load: null
+
+keys:
+  primary: [product_id]
+  generated: null
+  references:
+    - field: product_id
+      to: cikk_export.product_id
+
+lookups: []
+
+code_lists: null
+
+sensitive:
+  - field: product_id
+    category: commercial            # the same pseudonyms as in cikk_export and on the invoice lines;
+    rule: item_code                 # every item_code rule keeps the same list
+    with:
+      keep:
+        - Előleg
+        - Csomagolási költség
+        - Kedvezmény cikk
+        - Kerekítési eltérés
+        - Szállítási költség
+        - Szállítási költség 2
+        - Vámfizetés
+  - field: quantity
+    category: commercial
+    rule: quantity                  # × the item's quantity factor (1, 2, 4 or 5), as every quantity of the item
+    with: {item: product_id}
+
+dropped:
+  - supplier_product_id             # the default supplier's part number: cikk_export has it
+
+reference_sample:
+  exported_on: 2026-11-18
+  record_count: 8200                # a complete daily file; cikk_export has ~15 800 items
+
+notes:
+  - "Every day's export is complete today: every item ACTUAL exports for the webshop, about 8 200 of the ~16 000 items. Hence load_type full: the loader records every file as full, and an item missing from one is no longer exported (core.stock_level marks it untracked from that file on)."
+  - "ACTUAL can be set to export only the items whose stock changed in the last X days. If that is switched on: set load_type delta and window, and load a complete export monthly as keszlet_export_full_{ts}.csv. Files loaded before keep their kind, so the history stays right."
+  - "Why only about half of the items: not settled (not marked for the export, or never stocked). The warning products_sold_without_stock lists the items sold in the last year without stock data; mart.fact_stock_current lists every item without it."
+  - "Every line holds exactly 4 commas: after the last ';' the export adds as many as the line lacks (none if the item code itself has 4). Nothing but commas may follow, so a value holding ';' cannot shift the quantity."
+  - "The third column is the default supplier's part number, or the item's own code when it has none: dropped."
+  - "The export runs at the end of the day: a file's quantities are the stock at the end of the day of its export time."
+  - "A quantity that is not whole has a decimal comma: 37 of the ~8 200 lines of a real file (2026-11-18), e.g. energy chain, sold by the metre and in less than a metre."
+
+open_questions:
+  - "Can a quantity be negative? Not seen so far."
+  - "Is the warehouse code listed in the source inventory ever in the file? Not in ours."
+
+# ── FIELDS ──────────────────────────────────────────────────────────────
+# The anonymiser passes ONLY what is listed here (plus what it transforms). The columns of a
+# headerless file are csv.columns; each one is a field or dropped.
+# Types describe the meaning; raw stores every value as text.
+
+fields:
+  - {name: product_id, type: text,    nullable: false, description: item code (key)}
+  - {name: quantity,   type: decimal, nullable: false, description: "quantity in stock, in the item's unit (cikk_export unit)"}

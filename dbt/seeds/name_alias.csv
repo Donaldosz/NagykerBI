@@ -1,0 +1,20 @@
+code_list,name,code
+payment_method,Utánvét,3
+payment_method,Utánvét - Futárnál fizetendő,3
+partner_group,Deviza,
+partner_group,"Karbantartás, javítás",
+partner_group,Közművek,
+partner_group,Pénzügy,
+partner_group,Raktár,
+partner_group,Szállítás,
+partner_group,Telefon,
+partner_group,Területi képviselő,
+partner_group,Üzemanyag,
+partner_group,Vagyonvédelem,
+partner_group,Vevőszolgálat,
+partner_group,Viszonteladók,1
+partner_group,WEB,3
+product,GLS szállítási költség,GLS szállítási költség_1
+product,GLS szállítási költség 1,GLS szállítási költség_1
+product,GLS szállítási költség 2,GLS szállítási költség_1
+product,GLS utánvét költség,GLS szállítási költség_2

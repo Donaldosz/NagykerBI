@@ -1,0 +1,314 @@
+# ════════════════════════════════════════════════════════════════════════
+#  SOURCE CONTRACT — one file per exported source
+#
+#  Phase 1 (now):     fill the INVENTORY section.
+#  Phase 2 (later):   fill the FIELDS section, when this source's pipeline
+#                     is built. The loader will read this file as config.
+#
+#  NEVER paste real values (names, prices, tax numbers, phone numbers)
+#  into this file. It is committed to git.
+#
+#  Copy this file to sources/<source_id>.yml and fill it in.
+#  Delete the `csv:` or `xlsx:` block if it does not apply.
+#
+#  Values that are not real answers:
+#    null   the field does not apply to this source (decided)
+#    TODO   not known yet (the validator will flag every TODO)
+#  never leave a field empty.
+# ════════════════════════════════════════════════════════════════════════
+#
+#  What reads each key — the tag at the start of its comment below
+#  ────────────────────────────────────────────────────────────────
+#  [loader]      loader/load.py acts on it while loading a file
+#  [readers]     common/xmlrecords.py, common/tabular.py and common/csvrecords.py:
+#                how a file is read into records, for the loader and the
+#                anonymiser alike
+#  [anonymiser]  anonymiser/anonymise.py (uni phase only)
+#  [check]       tools/check_contracts.py validates it (present, allowed
+#                value, consistent with the rest); nothing acts on it
+#  [doc]         no code reads it: it is for the person who maintains the
+#                pipeline. Keep it true all the same
+#
+#  A wrong [loader], [readers] or [anonymiser] key changes what gets loaded
+#  or stops a run. A wrong [check] or [doc] key changes nothing at load
+#  time, so only review catches it. check_contracts also lists every TODO,
+#  whatever the key.
+# ════════════════════════════════════════════════════════════════════════
+#
+#  Load types — what one file means, and what a MISSING record means
+#  ──────────────────────────────────────────────────────────────────
+#  full     The file is the complete current state (e.g. all live
+#           contracts). A record missing from the file no longer exists.
+#           The loader records every such file as full (meta.source_file
+#           file_kind), as it does a delta source's _full_ file.
+#  delta    The file holds only records that changed recently (e.g.
+#           partners modified in the last X days). A missing record means
+#           nothing. Needs one full load at the start, and a gap longer
+#           than the window loses changes silently.
+#  append   Each record is an event that happens once (invoice, payment,
+#           confirmation). The file holds the events of a range. A missing
+#           record has not happened yet, or lies outside the range.
+#
+#  For all three: overlapping files are harmless, and so is a file loaded
+#  late or out of order: core decides at every build, by export time, which
+#  rows are new versions. Gaps are not harmless. When in doubt, overlap.
+# ════════════════════════════════════════════════════════════════════════
+#  File naming
+#  ───────────
+#  file_name     the name the source writes, e.g. partner_export.xml
+#  file_pattern  the name the file has in the loader's input folder
+#
+#  {ts}     export time, YYYY_MM_DD_HH_MM_SS (ACTUAL's own log naming)
+#  {from}   first day of the range, YYYYMMDD, inclusive
+#  {to}     last day of the range, YYYYMMDD, inclusive
+#
+#  Scheduled ACTUAL export      partner_export_{ts}.xml
+#  Full export of a delta source partner_export_full_{ts}.xml
+#  Manual export of a range     vegszamlak_{from}-{to}.xlsx
+#  One-time backfill             partner_export_backfill_{ts}.xml
+#    (fills a gap the regular export leaves; never treated as a full file)
+#
+#  The loader also accepts the plain file_name as the source writes it; the
+#  export time is then the file's modification time, and the file is
+#  archived under its {ts} name. The anonymiser (uni phase only) writes
+#  {ts} names itself; ACTUAL's "export fájlok naplózása" option does too.
+#
+#  Lower-case ASCII, underscores, no spaces or accents.
+#  source_id = the file name without the suffixes.
+# ════════════════════════════════════════════════════════════════════════
+#
+#  Sensitivity categories and the anonymiser's default treatment
+#  ──────────────────────────────────────────────────────────────
+#  personal    contact person name, phone, personal email
+#              → replaced with a synthetic person (deterministic)
+#  company     partner name and code, tax number, street address, address
+#              name, invoice and order numbers
+#              → pseudonymised; keep legal form, zip code, city,
+#                county and country (needed for geographic analysis)
+#  commercial  contract / fixed prices, buying prices, discounts,
+#              invoice and payment amounts, open balances
+#              → hidden by secret factors (scheme: see the anonymiser).
+#                List prices are public, so the sell-side factor must
+#                change the discount, not only the price level.
+#  supplier    supplier name, manufacturer part number
+#              → masked
+#  free_text   hand-written notes and descriptions (can contain anything)
+#              → mask_text hides discounts, email addresses and long numbers;
+#                placeholder replaces the whole text
+#  low         list prices (public), credit limits (meaningless once the
+#              partner is pseudonymised), internal codes
+#              → kept
+# ════════════════════════════════════════════════════════════════════════
+#  Anonymiser rules (`rule:` on a sensitive entry, options under `with:`)
+#  ──────────────────────────────────────────────────────────────────────
+#  company_name     "Partner <id> <legal form>"; <id> is pseudonymised when
+#                   its field has the partner_code rule   with: {id}
+#  partner_email    partner<id>@example.com                with: {id}
+#  secondary_email  as partner_email if equal to `same_as`, otherwise
+#                   partner<id>.<hash>@example.com          with: {same_as, id}
+#  address_name     pseudonym of `same_as` if equal to it, otherwise
+#                   "Cím <id>"                              with: {same_as, id}
+#  vat_number       fake tax number, valid check digit, VAT-type and
+#                   county digits kept; foreign ones keep their prefix
+#  street           invented street name and house number
+#  person_name      invented surname + common first name ("Mintás Anna")
+#  person_email     invented name @example.com; with `name`, built from
+#                   that field's pseudonym ("mintas.anna.42@...") with: {name}
+#  phone            same format, first digit group kept, then 000
+#  mask_text        free text: every number before a % sign becomes X, email
+#                   addresses become [email], numbers of 8+ digits [szám];
+#                   the rest stays
+#  placeholder      the whole value becomes one fixed text (TEXT_PLACEHOLDER);
+#                   an empty value stays empty
+#  amount_factor    value × secret factor of `per`, rounded to the value's
+#                   decimals                                with: {per}
+#  amount_exact     value × secret factor of `per`, not rounded: every sum and
+#                   product of real amounts still holds    with: {per}
+#  unit_price       the amount_exact value of `price` (the price charged), so
+#                   no real ratio to another price (a discount) survives
+#                                                           with: {price, per}
+#  line_total       the sum of `sum` over the anonymised lines with the same
+#                   `via` in the `lines` source's file of the same period,
+#                   × `rate` if given, rounded half away from zero to
+#                   `decimals` (a number, or per value of the `currency` field
+#                   with an `other` entry) — an invoice total exactly as the
+#                   ERP computes it      with: {lines, sum, via, decimals}
+#                                        optional: {currency, rate, check_slack}
+#                   check_slack: n — the check of the real totals before the
+#                   run also accepts a real value up to n units of its last
+#                   decimal further from zero (the ERP rounds a few up)
+#  partner_code     another code of the same shape (01001 → 52830), the same
+#                   in every source and never shared, so keys stay unique
+#  document_number  every document number in the value (VSz-2026/00101) gets
+#                   another sequence number; type and year are kept
+#                                        optional: {whole: true} — the value
+#                                        must be one number, else the run stops
+#  item_code        "Cikk <hash>": the same item, the same pseudonym in every
+#                   file; the codes listed in `keep` stay  optional: {keep: []}
+#  item_name        "Termék <hash of the item code>"; kept where the code is
+#                   kept                                   with: {code}
+#  quantity         value × the item's quantity factor (1, 2, 4 or 5; 1 for a
+#                   kept code), the same in every source  with: {item}
+#  per_unit         value ÷ the item's quantity factor (e.g. the weight of one
+#                   unit), so quantity × value stays real  with: {item}
+#  item_price       value × the item's list factor (>= 1) or cost factor (below
+#                   every partner factor) ÷ its quantity factor
+#                                        with: {item, factor} — factor: list,
+#                                        cost, or {field, list: [values],
+#                                        cost: [values]} (a value in neither
+#                                        list stops the run)
+#  amount_exact and unit_price also take {item}: a unit price ÷ the item's
+#                   quantity factor, as the quantities are ×
+#  supplier         "Szállító <hash>", the same supplier in every source
+#  supplier_item    "Szállítói cikk <hash>": a supplier's part number
+#  internal_id      an ERP database id → another of the same length, without a leading zero
+#  category_name    "Cikkcsoport <hash>"; the names in `keep` stay
+#                                        optional: {keep: []}
+#  category_path    names joined by `separator`, each hidden as the `name`
+#                   field's category_name rule hides it
+#                                        with: {name, separator}
+#  address_line     "<name> - <country> <postcode> <city>, <street>": name and
+#                   street pseudonymised (the name becomes the pseudonym of
+#                   `same_as` when equal to it), the place kept  with: {same_as}
+#  label            "<field name> <hash>", the same for the same value: for
+#                   values whose content does not matter (notes, agent labels)
+#  blank            emptied (e.g. a discount % next to public list prices)
+#  An option may also name a field the file's `lookups` bring from another file.
+#  `id`, `same_as` and `per` name a field of the same element or, if not
+#  found there, of the record root.
+# ════════════════════════════════════════════════════════════════════════
+
+# ── INVENTORY ───────────────────────────────────────────────────────────
+
+source_id:            # [loader] names the raw table (raw.<source_id>) and the archive folder.
+                      # [check] must equal this file's name. E.g. partner_export, vegszamlak
+description:          # [check] required. [doc] one sentence: what the file contains
+system:               # [check] actual | webshop | ga4 | mnb. [doc]
+export_method:        # [check] scheduled | manual. [doc]
+how_to_export:        # [check] required. [doc] menu path / setting used, so it can be repeated exactly
+file_name:            # [loader] a file with exactly this name is also accepted; its export time is
+                      # then the file's modification time. [doc] as the source writes it, e.g.
+                      # partner_export.xml
+file_pattern:         # [loader] which inbox files are this source's, and what the name says (kind,
+                      # export time, range). [anonymiser] names its output with it. [check] starts
+                      # with source_id; has {ts}, or {from} and {to}. See "File naming"
+raw_storage: rows     # [loader] rows (default): one raw row per record per file.
+                      # content: for files that repeat many unchanged records (a complete catalogue
+                      # every day): every record of every file goes to raw.<source_id>_observation as
+                      # key + content hash, each distinct content once to raw.<source_id>. Files can
+                      # still be loaded in any order. Needs both tables (see sql/018_content_storage.sql).
+
+format:               # [readers] picks the reader: xml | xlsx | csv. [check]
+encoding:             # [check] required. [doc] UTF-8 | ISO-8859-2 | Windows-1250 (the one where ő
+                      # and ű display correctly). The XML reader goes by the file's own declaration
+                      # and stops on a file whose accented letters were already lost; xlsx has none.
+                      # [readers] csv: the file is read in it; an 8-bit encoding refuses a file
+                      # whose bytes are UTF-8, and UTF-8 refuses bytes that are not.
+
+csv:                  # only for csv files: headerless, every field ended by the delimiter (a;b;)
+  delimiter: ";"      # [readers] one character. [check]
+  columns: []         # [readers] the field names in file order (the file has no header row); a
+                      # line with another number of fields is refused. [check] each one a field
+                      # or dropped, every field a column
+  trailer: null       # [readers] a regular expression for what may follow the last delimiter
+                      # (null: nothing); anything else refuses the file. [anonymiser] writes
+                      # nothing there, so [check] it must also allow nothing
+
+xlsx:                 # only for xlsx files
+  sheet:              # [readers] sheet name; null: the first sheet. A missing sheet stops the run
+  header_row:         # [readers] row number of the column headers (1 = first row). [check]
+
+xml:                  # only for xml files
+  root:               # [readers] root element, e.g. partners. [check] required once fields exist
+  record:             # [readers] element of ONE record, e.g. partner; a path when the records sit
+                      # in a container below the root, e.g. products/product. [check] as root
+  empty: []           # [readers] elements under the root, beside the records, that must stay
+                      # empty; content in one stops the run
+  lists: []           # [readers] containers whose children always become arrays
+
+number_format:        # [doc] one number as it appears in the raw file, e.g. "25123.0000". Numbers
+                      # are read by plain casts (json_int, json_decimal: dbt/macros/json_values.sql;
+                      # json_numeric: dbt/macros/source_formats.sql), so only this shape works: no
+                      # thousands separator, a dot before the decimals. Number cells always are.
+date_format:          # [doc] one date as it appears in the raw file, e.g. "YYYY.MM.DD.". Dates are
+                      # read by hu_date / hu_timestamp in dbt/macros/source_formats.sql, which take
+                      # only the formats listed there; any other stops the build. A new format is a
+                      # change in that macro, not here.
+
+grain:                # [check] required. [doc] what ONE record means, in one sentence
+load_type:            # [loader] an empty file is accepted only for append. [check] full | delta |
+                      # append, and window / full_load must fit it. [doc] the core models are
+                      # written for it by hand (see "Load types" above)
+window:               # [check] required for delta / append. [doc] what decides which records one
+                      # file contains
+full_load:            # [check] should be null for full. [doc] delta / append: how to get the
+                      # complete data once — used for the initial load, then repeated periodically
+                      # to reconcile
+
+keys:
+  primary: []         # [readers] the record key: a record without it, or a key twice in one file,
+                      # rejects the file (the loader) or stops the run (the anonymiser).
+                      # [check] every key must be a field. Field(s) unique for every record
+  generated: null     # [check] accepted in place of a primary key. [doc] nothing generates it yet.
+                      # Only if no natural key exists, e.g. "line_no: numbered in file order
+                      # within invoice_no"
+  sequence: null      # [anonymiser] a document-number field (VSz-2026/00101: prefix, year,
+                      # number) whose numbers run without gaps within each series (prefix and year)
+                      # and start at 1 every January. Checked on the real numbers before they are
+                      # replaced; a gap is reported, not fatal. [check] must be a field; xlsx and
+                      # csv only. dbt checks the loaded numbers too (invoice_numbers_continuous).
+  references:         # [check] `to` is <source_id>.<field>; warns when that source has no
+                      # contract yet. [doc] the joins themselves are written in dbt.
+                      # OUTGOING links only: fields whose values are the key of ANOTHER export.
+                      # Verify by searching a few values in that other file.
+                      # A code whose meaning is in this same file is not a reference.
+                      # A code whose meaning is in no export goes to code_lists.
+    - field:
+      to:             # <source_id>.<field>
+
+lookups: []           # [anonymiser] fields a sensitive rule needs that this file lacks, taken from
+                      # another source's file of the same period (range files only), e.g. the
+                      # partner of an invoice line from the invoice header file. [check] the source
+                      # exists and `via` is a field.
+                      #   - field: Partnerkód
+                      #     from: vegszamlak
+                      #     via: Bizonylatszám
+
+code_lists:           # [doc] codes whose meaning appears in no export, written down here. Copy
+                      # them into dbt/seeds/*.csv by hand: the seed is what dbt reads.
+                      # null if there are none.
+  - field:
+    values: {}        # code: meaning
+
+sensitive:            # every field that must not leave unchanged
+  - field:            # [anonymiser] path from the record element, e.g.
+                      # partneraddresses/partneraddress/street. [check] must be a field
+    category:         # [check] personal | company | commercial | supplier | free_text. [doc] the
+                      # rule decides what happens, not the category
+    rule:             # [anonymiser] see "Anonymiser rules" above. [check] a known rule
+    with: {}          # [anonymiser] rule options, if the rule takes any. [check] the rule's
+                      # required options are present and name fields
+
+dropped: []           # [readers] left out of the raw payload. [anonymiser] removed from its output.
+                      # Fields / blocks no pipeline uses (data minimisation: what is not needed
+                      # does not leave). Wildcards (*) allowed.
+
+reference_sample:     # [doc] the export you inspected when writing this contract — NOT every load.
+                      # Per-load values are recorded automatically in meta.source_file.
+  exported_on:        # YYYY-MM-DD
+  record_count:       # records in that sample (expected order of magnitude)
+
+notes: []             # [doc] facts about the file that matter downstream (answered questions go here)
+open_questions: []    # [check] required. [doc] anything you could not answer from the file
+
+# ── FIELDS (phase 2 — leave empty for now) ─────────────────────────────
+
+fields: []            # [readers] an element or column not listed here (and not dropped) is
+                      # reported: the loader loads the file and records it in
+                      # meta.source_file.unknown_fields; the anonymiser stops.
+                      # [check] sensitive fields, primary keys and lookup `via` must be listed
+#  - name:            # field name exactly as in the file (XML path for nested ones)
+#    type:            # [check] text | integer | decimal | date | timestamp | boolean. [doc] raw
+#                     # keeps text; staging casts each field by hand
+#    nullable:        # [doc] true | false; staging's not_null tests follow it by hand
+#    description:     # [doc]

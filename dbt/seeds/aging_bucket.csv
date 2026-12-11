@@ -1,0 +1,6 @@
+aging_bucket,aging_bucket_name,min_days,max_days,sort_order
+not_due,Nem lejárt,,0,1
+1_30,1–30 nap,1,30,2
+31_60,31–60 nap,31,60,3
+61_90,61–90 nap,61,90,4
+over_90,90 napon túl,91,,5

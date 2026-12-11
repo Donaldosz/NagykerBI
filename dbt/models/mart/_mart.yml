@@ -1,0 +1,24 @@
+version: 2
+
+models:
+  - name: dim_customer
+    description: >
+      Customer dimension for dashboards and facts: one row per partner version (SCD Type 2),
+      codes resolved to names. Personal details stay in core.
+    columns:
+      - name: customer_key
+        description: >
+          Version key; facts store the version valid on the transaction date. Unique also proves
+          the code-list joins did not multiply rows.
+        data_tests: [unique]
+      - name: partner_code
+        description: Durable key; join where is_current for the present state.
+      - name: region
+        description: >
+          The company's sales region of the county (dbt/seeds/hu_county_region.csv): Pest (Budapest
+          and Pest county), Nyugat-észak, Nyugat-dél, Kelet-észak, Kelet-dél.
+      - name: nuts2_code
+        description: >
+          NUTS 2 region of the county (HU11 … HU33), for comparison with official statistics. Does
+          not nest with region: Zala is Nyugat-dél but HU22 Nyugat-Dunántúl. Like region, empty for
+          a partner outside the home_country (dbt_project.yml).

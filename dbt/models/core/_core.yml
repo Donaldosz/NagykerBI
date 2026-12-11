@@ -1,0 +1,155 @@
+version: 2
+
+# Test severity: error = the data is wrong and must not reach the mart (dbt build skips
+# everything downstream of the failing model); warn = worth a look, but the build goes on
+# (e.g. a new code that is not in a code list yet).
+
+models:
+  - name: code_name
+    description: >
+      Every known name of every code list (payment methods, price columns, every name a partner
+      group was ever exported with, and the aliases in dbt/seeds/name_alias.csv), normalised once,
+      one row per code and name. join_code matches names against it.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [code_list, name_key]
+
+  - name: partner_observation
+    description: >
+      The stg_partner rows that count as observations of a partner, with codes filled in from names
+      where the file has only names (backfill). Backfill rows are ignored for partners that also
+      appear in a real export. is_latest marks each partner's newest one.
+    columns:
+      - name: group_matched_by
+        data_tests:
+          - names_resolved:
+              arguments:
+                name_column: group_name
+              config:
+                alias: unmatched_partner_group_names
+      - name: price_matched_by
+        data_tests:
+          - names_resolved:
+              arguments:
+                name_column: price_name
+              config:
+                alias: unmatched_price_column_names
+      - name: payment_method_matched_by
+        data_tests:
+          - names_resolved:
+              arguments:
+                name_column: payment_method_name
+              config:
+                alias: unmatched_payment_method_names
+
+  - name: partner
+    description: >
+      Partners with history (SCD Type 2), one row per version. Versioned: everything that
+      describes the partner. Not versioned: own_contact_name (latest value) and
+      open_invoice_amount (a measure; latest value with its time).
+    data_tests:
+      - scd2_valid:
+          arguments:
+            key: [partner_code]
+    columns:
+      - name: partner_key
+        description: >
+          Version key (partner_code + observed_from). Facts store it for as-was analysis.
+          Two files with the same export time and different content would collide here.
+        data_tests: [unique]
+      - name: partner_code
+        description: Durable key. Facts store it too, for as-is analysis (join where is_current).
+        data_tests:
+          - consistent_per_key:
+              arguments:
+                key: partner_internal_id
+      - name: partner_internal_id
+        description: ACTUAL internal id. A partner code always has the same internal id, and back.
+        data_tests:
+          - consistent_per_key:
+              arguments:
+                key: partner_code
+      - name: in_latest_full_export
+        description: >
+          The partner is in the newest full file. False does not mean deleted: partners without
+          a central email are never in a full file.
+      - name: price_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('price_column')
+                field: price_id
+              config:
+                severity: warn
+      - name: payment_method_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('payment_method')
+                field: payment_method_id
+              config:
+                severity: warn
+      - name: county
+        description: >
+          The county as ACTUAL fills it from the postcode; dim_customer adds its region and NUTS 2
+          for partners in the home_country (dbt_project.yml) or with no country. Foreign partners
+          may have their own country's county here; it is ignored.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('hu_county_region')
+                field: county
+              config:
+                severity: warn
+                # only partners in the home country or with no country: a foreign county is no error
+                where: "coalesce(country, '{{ var('home_country') }}') = '{{ var('home_country') }}'"
+                meta:
+                  explain: >
+                    These partners are in the home country (or have no country) but have a county
+                    that dbt/seeds/hu_county_region.csv does not list, so they get no region and no
+                    NUTS 2 region on the dashboards.
+                  fix: >
+                    A county written differently or missing from the seed: add or correct its row in
+                    dbt/seeds/hu_county_region.csv. A foreign partner whose country is empty or
+                    wrong in ACTUAL: correct the country on its address.
+
+  - name: partner_address
+    description: >
+      Partner addresses with history (SCD Type 2). A deleted address has no current row; its
+      last version ends when it disappeared.
+    data_tests:
+      - scd2_valid:
+          arguments:
+            key: [partner_code, address_ref]
+            allow_deleted: true
+      - unique_combination:
+          arguments:
+            columns: [partner_code, address_ref, valid_from]
+    columns:
+      - name: address_ref
+        description: ACTUAL address_id, or 'type-<address_type>' where the file has no id (backfill)
+      - name: partner_address_key
+        data_tests: [unique]
+
+  - name: partner_contact
+    description: Contact persons, current state only (no history, GDPR minimisation).
+    columns:
+      - name: partner_contact_key
+        description: partner_code + contact_id; a repeated contact_id within a partner fails here
+        data_tests: [unique]
+      - name: is_finance_contact
+        description: >
+          The position contains a finance keyword of dbt/seeds/contact_role_keyword.csv (case and
+          accents do not count). Who to send a payment reminder to.
+
+  - name: partner_group
+    description: Main partner group code → its latest name.
+
+  - name: partner_extra_group
+    description: >
+      Extra partner group code → its latest name. Kept apart from partner_group until it is
+      known whether ACTUAL uses one code list for both.
+
+  - name: partner_extra_group_membership
+    description: Current extra groups of every partner.

@@ -1,0 +1,97 @@
+version: 2
+
+# Code lists for the invoices (slice 2) whose meaning appears in no export.
+
+seeds:
+  - name: special_item
+    description: >
+      Item codes whose invoice lines are not ordinary items, with their line type. Előleg
+      (advance_deduction): a deducted advance invoice — the money came earlier, with the advance
+      invoice, so revenue leaves this line out. The others are deprecated service items without an
+      item group (shipping, service, correction: a discount or a rounding line); they count in
+      revenue. Every other line is an item. The anonymiser keeps exactly these codes (the keep list
+      of every item_code rule in sources/), a test checks it.
+    config:
+      column_types: {item_code: text, line_type: text, description: text}
+    columns:
+      - name: item_code
+        data_tests: [unique, not_null]
+
+  - name: invoice_type
+    description: >
+      Invoice types by the prefix of the invoice number (VSz-2026/00101 → VSz). The prefix is
+      read from the number, not from Bizonylat típus, whose wording differs between the exports.
+      is_advance: an advance invoice (VSzE), which only the payment export has.
+    config:
+      column_types: {invoice_prefix: text, invoice_type_name: text, invoice_type_name_en: text, is_collective: boolean, is_advance: boolean}
+    columns:
+      - name: invoice_prefix
+        data_tests: [unique, not_null]
+
+  - name: invoice_number_gap_known
+    description: >
+      Gaps in an invoice number series that are checked and explained, so invoice_numbers_continuous
+      no longer reports them: a range of missing numbers of one series (prefix and year), with the
+      reason (e.g. what ACTUAL's support said). A row must cover the whole reported gap
+      (missing_from to missing_to); a gap it covers only partly is still reported. Empty until a
+      gap has been explained.
+    config:
+      column_types: {invoice_prefix: text, invoice_year: integer, seq_from: bigint, seq_to: bigint, reason: text}
+    columns:
+      - name: reason
+        data_tests: [not_null]
+
+  - name: currency
+    description: >
+      Invoice currencies and the decimals ACTUAL rounds an invoice total to (measured on real
+      exports: HUF to whole forints, EUR to cents).
+    config:
+      column_types: {currency: text, decimals: integer, currency_name: text}
+    columns:
+      - name: currency
+        data_tests: [unique, not_null]
+
+  - name: payment_timing
+    description: When an invoice is paid, derived per invoice in core.invoice (labels for dashboards).
+    config:
+      column_types: {payment_timing: text, payment_timing_name: text, description: text}
+    columns:
+      - name: payment_timing
+        data_tests: [unique, not_null]
+
+  - name: revenue_target
+    description: >
+      The company's yearly revenue target, net HUF (revenue_huf: every line but the advance
+      deduction, shipping included), one row per year. Set by management; no export has it. In the
+      university phase the value is synthetic, in production the real one. mart.fact_revenue_pacing
+      splits it into months and days; a year without a row has no target (revenue_target_set warns
+      for the year of the newest invoice data).
+    config:
+      column_types: {year: integer, target_huf: numeric}
+    columns:
+      - name: year
+        data_tests: [unique, not_null]
+      - name: target_huf
+        data_tests: [not_null]
+
+  - name: aging_bucket
+    description: >
+      Receivables aging: the bands of days past the due date of an open invoice (mart.fact_invoice),
+      with their label and order for dashboards. min_days and max_days are inclusive; empty means
+      no limit on that side. The bands must cover every day exactly once (test aging_buckets_cover).
+      To change a band, change its row.
+    config:
+      column_types: {aging_bucket: text, aging_bucket_name: text, min_days: integer, max_days: integer, sort_order: integer}
+    columns:
+      - name: aging_bucket
+        data_tests: [unique, not_null]
+
+  - name: payment_rating
+    description: >
+      The ratings of mart.fact_customer_payment_score (labels for dashboards and the lookup). The
+      limits are dbt variables (payment_score_* in dbt_project.yml).
+    config:
+      column_types: {payment_rating: text, payment_rating_name: text, description: text}
+    columns:
+      - name: payment_rating
+        data_tests: [unique, not_null]

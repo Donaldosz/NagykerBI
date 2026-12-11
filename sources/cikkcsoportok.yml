@@ -1,0 +1,96 @@
+# Source contract: cikkcsoportok
+
+# ── INVENTORY ───────────────────────────────────────────────────────────
+
+source_id: cikkcsoportok
+description: >
+  The item group tree (cikkcsoportok): every group with its code, name, parent and path. Items
+  name their group by its code (cikk_export category_id); the export of items has no tree.
+system: actual
+export_method: manual
+how_to_export: >
+  The item group search window (Kereső ablak - Cikkcsoport) with every group listed, inactive ones
+  included, exported to Excel. Save it as cikkcsoportok.xlsx. Export again whenever groups change;
+  monthly is plenty.
+file_name: cikkcsoportok.xlsx
+file_pattern: cikkcsoportok_{ts}.xlsx
+
+format: xlsx
+encoding: UTF-8                     # xlsx is always UTF-8 inside
+xlsx:
+  sheet: null                       # the first sheet ("Kereső ablak -  Cikkcsoport ")
+  header_row: 1
+number_format: "ids as numbers; Kód as text"
+date_format: null
+
+grain: >
+  One item group. The tree has several levels; a top-level group has parent 0.
+load_type: full
+window: null
+full_load: null
+
+keys:
+  primary: [<CikkCsoportID>]
+  generated: null
+  references:
+    - field: <ParentCikkcsoportID>  # 0 for a top-level group
+      to: cikkcsoportok.<CikkCsoportID>
+
+lookups: []
+
+code_lists: null
+
+sensitive:
+  # Group names are internal: the top level is mostly the supplier or the brand, and lower levels can
+  # name a brand or a customer too. Every name is hidden, except the generic ones listed in keep.
+  - field: Név
+    category: supplier
+    rule: category_name             # "Cikkcsoport <hash>": the same name, the same pseudonym
+    with:
+      keep:                         # generic names only; add more (product types) when needed
+        - Szolgáltatás
+        - Szállítási költség
+        - Kezelési költség
+        - Gyártási költség
+        - Munkavégzés
+        - Személyes átvétel
+        - Előleg
+        - Jóváírás
+        - Adminisztrációs díj
+  - field: Útvonal
+    category: supplier
+    rule: category_path             # each name in the path as Név hides it, so the path still matches
+    with: {name: Név, separator: " » "}
+  - field: Megjegyzés
+    category: free_text
+    rule: label
+
+dropped:
+  - <CikkID>                        # always 0: the search window's item column, not used here
+
+reference_sample:
+  exported_on: 2026-10-27
+  record_count: 81                  # a sample of the groups
+
+notes:
+  - "Kód is the code items carry in category_id (cikk_export). It is text: leading zeros matter (01, 011)."
+  - "The codes nest: a group's code starts with its parent's (01 → 011 → 0111), but the parent comes from <ParentCikkcsoportID>, never from the code."
+  - "Útvonal is the path of the parent groups' names joined by ' » ' (empty for a top-level group); the group's own name is not in it. It can be rebuilt from the parents, and is kept as a check."
+  - "Top-level groups are mostly suppliers or brands, but not always (Szolgáltatás holds the services: 301 shipping, 302 handling, 303 manufacturing, 304 labour, 305 personal pickup, 306 advance, 307 credit, 308 administration fee)."
+  - "Aktív is Igen or Nem."
+
+open_questions: []
+
+# ── FIELDS ──────────────────────────────────────────────────────────────
+# The anonymiser passes ONLY what is listed here (plus what it transforms).
+# A column that is neither here nor in `dropped` stops the run.
+# Types describe the meaning; raw stores every value as text.
+
+fields:
+  - {name: <CikkCsoportID>,       type: integer, nullable: false, description: ACTUAL's internal group id (key)}
+  - {name: <ParentCikkcsoportID>, type: integer, nullable: false, description: the parent group's id; 0 for a top-level group}
+  - {name: Név,                   type: text,    nullable: false, description: group name}
+  - {name: Kód,                   type: text,    nullable: false, description: group code with leading zeros (items' category_id)}
+  - {name: Megjegyzés,            type: text,    nullable: true,  description: note}
+  - {name: Útvonal,               type: text,    nullable: true,  description: "path of the parent groups' names, joined by ' » '"}
+  - {name: Aktív,                 type: text,    nullable: false, description: "active (Igen/Nem)"}

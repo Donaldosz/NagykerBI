@@ -1,0 +1,101 @@
+version: 2
+
+# Code lists whose meaning appears in no export (code_lists in sources/*.yml).
+
+seeds:
+  - name: price_column
+    description: ACTUAL price columns used as a partner's default price.
+    config:
+      column_types: {price_id: integer, price_column_name: text, currency: text}
+    columns:
+      - name: price_id
+        data_tests: [unique, not_null]
+
+  - name: payment_method
+    description: >
+      ACTUAL's payment methods (FizModID), one row per id. Several ids can mean the same
+      payment_type: the "- Fizetve" / "- Kiegyenlítve" variants only state on the invoice that it
+      is already paid (marked_paid). Dashboards group by payment_type, so renames and variants do
+      not break trends. When ACTUAL renames a method, change payment_method_name here and add the
+      old name to name_alias.csv: the id stays, nothing else changes.
+    config:
+      column_types:
+        payment_method_id: integer
+        payment_method_name: text
+        payment_method_name_en: text
+        payment_type: text
+        payment_type_name: text
+        pays_later: boolean
+        marked_paid: boolean
+    columns:
+      - name: payment_method_id
+        description: ACTUAL's id; the partner export writes this into payment_method_id
+        data_tests: [unique, not_null]
+      - name: payment_method_name
+        description: the name exactly as ACTUAL shows it
+        data_tests: [unique, not_null]
+      - name: payment_type
+        description: "what the method means for analysis: transfer, transfer_in_advance, card, card_pos, cash, cash_on_delivery"
+        data_tests: [not_null]
+      - name: payment_type_name
+        description: Hungarian label of payment_type for dashboards
+        data_tests:
+          - consistent_per_key:
+              arguments:
+                key: payment_type
+      - name: pays_later
+        description: the customer pays after the invoice, with a payment term (only a transfer)
+        data_tests:
+          - consistent_per_key:
+              arguments:
+                key: payment_type
+      - name: marked_paid
+        description: the name tells the customer on the invoice that it is already paid
+
+  - name: name_alias
+    description: >
+      Other names a code was known by, for sources that carry names instead of codes (old names
+      after a rename in ACTUAL, other spellings). One line per name; code_list is the list in
+      core.code_name (payment_method, price_column, partner_group). An empty code: a name ACTUAL
+      no longer has (a retired partner group): it matches, gets no code and does not warn.
+      code_list product: an old item code as invoiced (name) and the item's code today (code),
+      for codes renamed before the first loaded item file (core.product_rename; renames since are
+      found from the internal id without a line here). Codes are real: in anonymised data the
+      item lines do not act.
+    config:
+      column_types: {code_list: text, name: text, code: text}
+
+  - name: hu_county_region
+    description: >
+      Hungarian counties (as ACTUAL writes them on partner addresses, filled from the postcode) with
+      the company's own sales region and the official NUTS 2 region. region is the business view the
+      dashboards show: Pest = Pest county + Budapest; Nyugat-észak, Nyugat-dél, Kelet-észak,
+      Kelet-dél. NUTS 2 is the statistical division (KSH, Eurostat; the AVM homework publishes
+      geography only at this level). The two do not nest: NUTS 2 puts Zala in Nyugat-Dunántúl,
+      the company in Nyugat-dél.
+    config:
+      column_types: {county: text, region: text, nuts2_code: text, nuts2_name: text}
+    columns:
+      - name: county
+        data_tests: [unique, not_null]
+      - name: region
+        data_tests: [not_null]
+      - name: nuts2_name
+        data_tests:
+          - consistent_per_key:
+              arguments:
+                key: nuts2_code
+
+  - name: contact_role_keyword
+    description: >
+      Words that mark a contact's role in the free-text position (Beosztás) of a partner contact.
+      A contact has the role when its position, normalised like every name (case, accents and
+      hyphens do not count), contains one of the role's keywords: "Pénzügy", "pénzügyes",
+      "pénzügy-könyvelő" all contain "penzugy". A new word (könyvelő, accounting, Buchhaltung) is
+      one row; a new role is one row plus one column in core.partner_contact
+      (has_contact_role macro).
+    config:
+      column_types: {role: text, keyword: text}
+    columns:
+      - name: keyword
+        data_tests: [not_null]

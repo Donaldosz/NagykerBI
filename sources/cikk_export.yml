@@ -1,0 +1,276 @@
+# Source contract: cikk_export
+
+# ── INVENTORY ───────────────────────────────────────────────────────────
+
+source_id: cikk_export
+description: >
+  The item catalogue: item master data (names, item group, supplier, units, weight, stock levels),
+  prices (list prices, sale prices, last purchase price, weighted average cost), links between items,
+  and every supplier of an item with its part number.
+system: actual
+export_method: scheduled
+how_to_export: >
+  Webáruház kapcsolat modul → export\out. With export file logging on, ACTUAL also copies every
+  export to its log folder (by default c:\temp\log) as cikk_export_<export time>.xml: use those.
+file_name: cikk_export.xml
+file_pattern: cikk_export_{ts}.xml
+raw_storage: content                # a complete file repeats ~16 000 mostly unchanged items: raw keeps
+                                    # every item of every file as key + content hash, each content once
+
+format: xml
+encoding: ISO-8859-2
+xml:
+  root: transaction
+  record: products/product          # the items sit in <products>, not directly under the root
+  empty:                            # beside <products> under the root; must stay empty
+    - categories                    # ACTUAL's item group list: not exported (cikkcsoportok has the groups)
+  lists:                            # containers whose children always become arrays
+    - prices
+    - productlinks
+    - supplierdatas
+    - extradatas                    # always empty in our exports
+    - attachments                   # always empty in our exports
+    - categories                    # an item's extra item groups: always empty in our exports
+number_format: 25123.0000
+date_format: "YYYY.MM.DD (date_from, date_until of a sale price)"
+             # read by hu_date / hu_timestamp in dbt/macros/source_formats.sql: any other format stops the build
+
+grain: >
+  One item (cikk), with its prices, links to other items and suppliers nested in it.
+load_type: delta
+window: >
+  The web items whose web status changed since the last upload, plus items whose sale price starts
+  or ends (manual p. 62). Today every export is the whole catalogue; exports of changed items only
+  are planned. Both work: a scheduled file never says that an item is gone.
+full_load: >
+  A complete export (Teljes export) of all web items. Anonymise it with --full, which names it
+  cikk_export_full_{ts}.xml; only such a file tells core which items no longer exist. Once for the
+  initial load, then monthly to reconcile once the regular exports carry changed items only.
+
+keys:
+  primary: [product_id]
+  generated: null
+  references:
+    - field: category_id
+      to: cikkcsoportok.Kód
+    - field: productlinks/productlink/productlink_id
+      to: cikk_export.product_id
+
+lookups: []
+
+code_lists:
+  - field: prices/price/price_id    # the price columns: dbt/seeds/price_column.csv
+    values:
+      1: HUF list price
+      6: EUR list price for Hungarian companies paying in EUR
+      8: EUR export price
+      -1: the sale price of column 1 (-6, -8 likewise)
+      -100: last purchase price (HUF)
+  - field: productlinks/productlink/type
+    values:
+      1: substitute item (helyettesítő)
+      6: related product (kapcsolódó termék)
+
+sensitive:
+  # the item: its code and names are hashed, because the public list price of a known item would
+  # reveal the real price level; the same pseudonyms as on the invoice lines
+  - field: product_id
+    category: commercial
+    rule: item_code
+    with:
+      keep:                         # the codes in dbt/seeds/special_item.csv (a test checks it)
+        - Előleg
+        - Csomagolási költség
+        - Kedvezmény cikk
+        - Kerekítési eltérés
+        - Szállítási költség
+        - Szállítási költség 2
+        - Vámfizetés
+  - field: primary_id
+    category: commercial
+    rule: internal_id               # ACTUAL's database id: another number of the same length
+  - field: name_hu
+    category: commercial
+    rule: item_name
+    with: {code: product_id}
+  - field: name_en
+    category: commercial
+    rule: item_name
+    with: {code: product_id}
+  - field: name_de
+    category: commercial
+    rule: item_name
+    with: {code: product_id}
+  - field: name_4
+    category: commercial
+    rule: item_name
+    with: {code: product_id}
+  - field: description_hu
+    category: free_text
+    rule: label
+  - field: barcode
+    category: commercial            # an EAN names the real product
+    rule: blank
+  # suppliers: the supplier list is internal, and a supplier's part number names the real product
+  - field: supplier
+    category: supplier
+    rule: supplier                  # "Szállító <hash>", the same as in supplierdatas
+  - field: supplier_product_id
+    category: supplier
+    rule: supplier_item
+  - field: supplierdatas/supplierdata/supplier_name
+    category: supplier
+    rule: supplier
+  - field: supplierdatas/supplierdata/supplier_product_id
+    category: supplier
+    rule: supplier_item
+  # linked items: the same pseudonyms as the items they name
+  - field: productlinks/productlink/productlink_id
+    category: commercial
+    rule: item_code
+    with:
+      keep:                         # identical to product_id's list (a test checks it)
+        - Előleg
+        - Csomagolási költség
+        - Kedvezmény cikk
+        - Kerekítési eltérés
+        - Szállítási költség
+        - Szállítási költség 2
+        - Vámfizetés
+  - field: productlinks/productlink/name_hu
+    category: commercial
+    rule: item_name
+    with: {code: productlink_id}
+  - field: productlinks/productlink/extratext_hu
+    category: free_text
+    rule: label
+  # prices: selling prices × the item's list factor (1 or more), purchase prices × its cost factor
+  # (below every partner factor); both ÷ the item's quantity factor, like the invoice lines
+  - field: prices/price/net_price
+    category: commercial
+    rule: item_price
+    with: &price_factor
+      item: product_id
+      factor:
+        field: price_id             # a price_id in neither list stops the run
+        list: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, -1, -2, -3, -4, -5, -6, -7, -8, -9, -10]
+        cost: [-100]
+  - field: prices/price/gross_price
+    category: commercial
+    rule: item_price
+    with: *price_factor
+  - field: prices/price/base_price
+    category: commercial
+    rule: item_price
+    with: *price_factor
+  - field: weighted_average_price
+    category: commercial
+    rule: item_price
+    with: {item: product_id, factor: cost}
+  # stock levels: × the item's quantity factor (1, 2, 4 or 5), as every quantity on the invoice
+  # lines, so they compare with sales and stock; the weight of one unit ÷ the same, so quantity ×
+  # weight stays the real weight. Order and sales minimums and unit1_conversion_nr stay real: they
+  # are 1 on most items and would give the factor away, and nothing compares them with quantities.
+  - field: minstock
+    category: commercial
+    rule: quantity
+    with: {item: product_id}
+  - field: optstock
+    category: commercial
+    rule: quantity
+    with: {item: product_id}
+  - field: maxstock
+    category: commercial
+    rule: quantity
+    with: {item: product_id}
+  - field: weight
+    category: commercial
+    rule: per_unit
+    with: {item: product_id}
+
+dropped:
+  - size_width                      # sizes are not maintained: 0 on every item
+  - size_length
+  - size_height
+  - size_unit
+  - image                           # image file path; not needed
+
+reference_sample:
+  exported_on: 2026-10-27
+  record_count: 15772
+
+notes:
+  - "Every export is currently the whole catalogue. A scheduled file is still treated as a delta: an item missing from it means nothing. Only a file anonymised with --full (cikk_export_full_{ts}.xml) says which items no longer exist."
+  - "While every export is complete, load one file per day (the day's newest log copy): each holds about 16 000 items, and daily history is all that is needed. Once exports carry changed items only, load every file, plus a full file monthly."
+  - "The manual says one file holds at most 15 000 items and a larger export is split into several files. The full export of 2026-10-27 held 15 772 items in one file. If a complete export ever arrives in parts, no part is a full file: load the parts as scheduled files, never with --full."
+  - "price_id is the price column (dbt/seeds/price_column.csv): 1 HUF list price, 6 EUR list price for Hungarian companies paying in EUR, 8 EUR export price; -1 … -10 the sale price of a column (with date_from and date_until); -100 the last purchase price in HUF. Column 6 is in the export from 2026-10-27 on; earlier files lack it."
+  - "weighted_average_price is the weighted average purchase price in HUF, the cost ACTUAL uses for the cost of goods sold: the cost basis for margin. It is 0 for an item never bought; the last purchase price (-100) is then the fallback, and it is missing on items never bought (12 975 of 15 772 items had it on 2026-10-27)."
+  - "Purchase prices are in HUF, converted at purchase time, although most items are bought in EUR. The price a purchase would cost today (elszámoló ár) is not in the export."
+  - "productlinks are set by hand to help the item search: type 1 substitute item, 6 related product. A substitute is not always a one-to-one replacement; links run between interchangeable items of different makers and from discontinued items to their successors. productlink_id is the linked item's code."
+  - "supplier and supplier_product_id are the default supplier and its part number; supplierdatas lists every supplier of the item with its part number, the default included."
+  - "category_id is the code (Kód) of the item's group in cikkcsoportok, with leading zeros. The six deprecated service items in dbt/seeds/special_item.csv have no group."
+  - "minstock, optstock and maxstock are set by hand on some items as guidance, rarely kept up to date; 0 means not set."
+  - "deliverytime is the default supplier's delivery time in days: a rough estimate, rarely maintained."
+  - "unit is db, m or mm (tube is sold by the metre); unit1 is an extra unit and unit1_conversion_nr the base units in one unit1."
+  - "Special characters arrive escaped (M&amp;M): the XML reader decodes them."
+
+open_questions:
+  - "What is base_price on the price rows? It is not in the manual."
+  - "Once exports carry changed items only: does an item enter the export when only its weighted average price, last purchase price or stock levels change (a purchase, not an edit)? If not, costs in the BI go stale between monthly full exports."
+
+# ── FIELDS ──────────────────────────────────────────────────────────────
+# The anonymiser passes ONLY what is listed here (plus what it transforms).
+# An element that is neither here nor in `dropped` stops the run.
+# Types describe the meaning; raw stores every value as text. Paths are relative to <product>.
+
+fields:
+  - {name: primary_id,             type: integer, nullable: false, description: ACTUAL's internal item id}
+  - {name: product_id,             type: text,    nullable: false, description: item code (key)}
+  - {name: category_id,            type: text,    nullable: true,  description: code of the item group (cikkcsoportok Kód) with leading zeros}
+  - {name: name_hu,                type: text,    nullable: false, description: item name (Hungarian)}
+  - {name: name_en,                type: text,    nullable: true,  description: item name (English)}
+  - {name: name_de,                type: text,    nullable: true,  description: "item name (German); empty in our exports, dbt does not read it"}
+  - {name: name_4,                 type: text,    nullable: true,  description: "item name in a fourth language; empty in our exports, dbt does not read it"}
+  - {name: description_hu,         type: text,    nullable: true,  description: "item description; not in our exports so far"}
+  - {name: supplier,               type: text,    nullable: true,  description: default supplier's name}
+  - {name: supplier_product_id,    type: text,    nullable: true,  description: default supplier's part number}
+  - {name: ctn,                    type: text,    nullable: true,  description: customs tariff number (VTSZ / SZJ)}
+  - {name: kn_code,                type: text,    nullable: true,  description: combined nomenclature code (KN)}
+  - {name: vatrate,                type: decimal, nullable: true,  description: "VAT rate in % (27.00, or 0.00)"}
+  - {name: deliverytime,           type: integer, nullable: true,  description: default supplier's delivery time in days (rough estimate)}
+  - {name: unit,                   type: text,    nullable: false, description: "base unit (db, m, mm)"}
+  - {name: new,                    type: boolean, nullable: true,  description: "new item (1/0)"}
+  - {name: available,              type: boolean, nullable: true,  description: "shown in the webshop (1/0)"}
+  - {name: weight,                 type: decimal, nullable: true,  description: net weight of one unit in kg}
+  - {name: barcode,                type: text,    nullable: true,  description: "barcode (EAN); not used so far"}
+  - {name: minorderquantity,       type: decimal, nullable: true,  description: minimum order quantity from the supplier}
+  - {name: maxorderquantity,       type: decimal, nullable: true,  description: maximum order quantity from the supplier; 0 = none}
+  - {name: end_product,            type: boolean, nullable: true,  description: "discontinued item (kifutó termék, 1/0)"}
+  - {name: storage_location,       type: text,    nullable: true,  description: storage location in the warehouse}
+  - {name: active,                 type: boolean, nullable: true,  description: "active item (1/0)"}
+  - {name: unit1,                  type: text,    nullable: true,  description: extra unit}
+  - {name: unit1_conversion_nr,    type: decimal, nullable: true,  description: base units in one extra unit}
+  - {name: min_sell_quantity,      type: decimal, nullable: true,  description: minimum quantity sold}
+  - {name: minstock,               type: decimal, nullable: true,  description: minimum stock; 0 = not set}
+  - {name: optstock,               type: decimal, nullable: true,  description: optimum stock; 0 = not set}
+  - {name: maxstock,               type: decimal, nullable: true,  description: maximum stock; 0 = not set}
+  - {name: cuttable,               type: boolean, nullable: true,  description: "can be cut to length (1/0)"}
+  - {name: weighted_average_price, type: decimal, nullable: true,  description: weighted average purchase price in HUF; 0 = never bought}
+
+  - {name: prices/price/price_id,         type: integer, nullable: false, description: price column (code list)}
+  - {name: prices/price/net_price,        type: decimal, nullable: false, description: net unit price}
+  - {name: prices/price/gross_price,      type: decimal, nullable: false, description: gross unit price}
+  - {name: prices/price/currency,         type: text,    nullable: false, description: "currency (HUF, EUR)"}
+  - {name: prices/price/discount_enabled, type: boolean, nullable: true,  description: "further discount allowed (1/0)"}
+  - {name: prices/price/base_price,       type: decimal, nullable: true,  description: "not in the manual (see open_questions)"}
+  - {name: prices/price/active,           type: boolean, nullable: true,  description: "active price (1/0)"}
+  - {name: prices/price/date_from,        type: date,    nullable: true,  description: first day of a sale price}
+  - {name: prices/price/date_until,       type: date,    nullable: true,  description: last day of a sale price}
+
+  - {name: productlinks/productlink/productlink_id, type: text,    nullable: false, description: the linked item's code}
+  - {name: productlinks/productlink/name_hu,        type: text,    nullable: true,  description: the linked item's name}
+  - {name: productlinks/productlink/type,           type: integer, nullable: false, description: link type (code list)}
+  - {name: productlinks/productlink/extratext_hu,   type: text,    nullable: true,  description: "note on the link; not in our exports so far"}
+
+  - {name: supplierdatas/supplierdata/supplier_name,       type: text, nullable: false, description: a supplier of the item}
+  - {name: supplierdatas/supplierdata/supplier_product_id, type: text, nullable: true,  description: that supplier's part number}

@@ -1,0 +1,11 @@
+payment_method_id,payment_method_name,payment_method_name_en,payment_type,payment_type_name,pays_later,marked_paid
+1,Készpénz,Cash,cash,Készpénz,false,false
+2,Átutalás,Bank transfer,transfer,Átutalás,true,false
+3,Utánvét - GLS,,cash_on_delivery,Utánvét,false,false
+4,szkontó_3%,,transfer,Átutalás,true,false
+5,Bankkártya,Bank card,card,Bankkártya,false,false
+6,Bankkártya POS,Bank card POS,card_pos,Bankkártya POS,false,false
+7,Előre utalás,Bank transfer in advance,transfer_in_advance,Előre utalás,false,false
+8,Bankkártya - Fizetve,Bank card,card,Bankkártya,false,true
+9,Bankkártya POS - Fizetve,Bank card POS,card_pos,Bankkártya POS,false,true
+10,Előre utalás - Kiegyenlítve,Bank transfer in advance,transfer_in_advance,Előre utalás,false,true

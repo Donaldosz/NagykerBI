@@ -1,0 +1,90 @@
+# Source contract: visszaigazolas
+
+# ── INVENTORY ───────────────────────────────────────────────────────────
+
+source_id: visszaigazolas
+description: >
+  Supplier order confirmations (szállítói rendelés visszaigazolás): the open confirmed lines of
+  the supplier orders, with the quantity and the date the supplier confirmed. Rarely entered in
+  ACTUAL (one confirmation in 2026). Loaded into raw and staging only: no model is built on it.
+system: actual
+export_method: scheduled
+how_to_export: >
+  Webáruház kapcsolat modul → export\out. With export file logging on, ACTUAL also copies every
+  export to its log folder (by default c:\temp\log) as visszaigazolas_<export time>.csv. When no
+  confirmed line is open, ACTUAL makes no file at all.
+file_name: visszaigazolas.csv       # the sample came as visszaigazolas_<export time>.csv; both are accepted
+file_pattern: visszaigazolas_{ts}.csv
+
+format: csv
+encoding: ISO-8859-2                # as the other webshop-module exports; the sample is plain ASCII
+csv:
+  delimiter: ";"
+  columns: [product_id, quantity, confirmed_date, order_number]   # in file order: no header row
+number_format: "a decimal comma when not whole: 460, 2,5 (the anonymiser keeps it)"
+                   # read by hu_number in dbt/macros/source_formats.sql: any other shape stops the build
+date_format: "YYYY.MM.DD (confirmed_date)"
+             # read by hu_date / hu_timestamp in dbt/macros/source_formats.sql: any other format stops the build
+
+grain: >
+  One open line of a supplier order confirmation: an item, the quantity and the date confirmed.
+load_type: full
+window: null
+full_load: null
+
+keys:
+  primary: [order_number, product_id, confirmed_date]
+  generated: null
+  references:
+    - field: product_id
+      to: cikk_export.product_id
+
+lookups: []
+
+code_lists: null
+
+sensitive:
+  - field: order_number             # the supplier order's document number (type-year/sequence)
+    category: supplier
+    rule: document_number
+    with: {whole: true}
+  - field: product_id
+    category: commercial            # the same pseudonyms as in cikk_export and on the invoice lines;
+    rule: item_code                 # every item_code rule keeps the same list
+    with:
+      keep:
+        - Előleg
+        - Csomagolási költség
+        - Kedvezmény cikk
+        - Kerekítési eltérés
+        - Szállítási költség
+        - Szállítási költség 2
+        - Vámfizetés
+  - field: quantity
+    category: commercial
+    rule: quantity                  # × the item's quantity factor (1, 2, 4 or 5), as every quantity of the item
+    with: {item: product_id}
+
+dropped: []
+
+reference_sample:
+  exported_on: 2026-09-28
+  record_count: 6                   # one confirmation: the only one entered in 2026
+
+notes:
+  - "Only the open lines: once the shipment has arrived, its lines leave the file. With nothing open ACTUAL makes no file, so a missing file is normal: the source has no freshness limit, and the newest file can be out of date."
+  - "No line id, supplier or order date. A changed line cannot be told from a new one; the key (order, item, date) is only unique within a file."
+  - "Loaded into raw and staging only (decided 2026-11-18): with one confirmation a year and no line id, a model could not be checked. Build one when confirmations are entered regularly, together with complete supplier orders."
+
+open_questions: []
+
+# ── FIELDS ──────────────────────────────────────────────────────────────
+# The anonymiser passes ONLY what is listed here (plus what it transforms). The columns of a
+# headerless file are csv.columns; each one is a field or dropped.
+# Types describe the meaning; raw stores every value as text.
+
+fields:
+  - {name: product_id,     type: text,    nullable: false, description: item code}
+  - {name: quantity,       type: decimal, nullable: false, description: "confirmed quantity, in the item's unit"}
+  - {name: confirmed_date, type: date,    nullable: false, description: the delivery date the supplier confirmed}
+  - {name: order_number,   type: text,    nullable: false, description: "the supplier order's document number"}

@@ -1,0 +1,9 @@
+group_code,line_type,description
+301,shipping,Szállítási költség
+305,shipping,Személyes átvétel
+302,service,Kezelési költség
+303,service,Gyártási költség
+304,service,Munkavégzés
+308,service,Adminisztrációs díj
+306,advance_deduction,"Előleg: a deducted advance invoice, not a sale"
+307,credit,Jóváírás

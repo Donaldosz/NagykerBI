@@ -1,0 +1,59 @@
+version: 2
+
+# Items (slice 3). cikk_export is stored by content (sources/cikk_export.yml, raw_storage: content):
+# stg_product_observation has every item of every file, stg_product and its lists each content once.
+# The tests check what the contract says every item must deliver.
+
+models:
+  - name: stg_product_observation
+    description: >
+      One row per item per loaded cikk_export file: the file, its kind and export time, and the
+      item's content (payload_hash → stg_product).
+    columns:
+      - name: product_code
+        description: product_id in the file (ACTUAL's item code); the key
+
+  - name: stg_product
+    description: >
+      One row per distinct content of an item, typed. 0 means not set for min_stock, opt_stock,
+      max_stock, max_order_qty and weighted_average_cost (an item never bought): NULL here.
+    columns:
+      - name: product_name
+        data_tests: [not_null]
+      - name: unit
+        data_tests: [not_null]
+
+  - name: stg_product_price
+    description: One row per price of an item per content (price_id, net and gross price, currency, sale dates).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [product_code, payload_hash, price_id]
+    columns:
+      - name: price_id
+        data_tests: [not_null]
+      - name: net_price
+        data_tests: [not_null]
+      - name: currency
+        data_tests: [not_null]
+
+  - name: stg_product_link
+    description: One row per link of an item to another item per content.
+    columns:
+      - name: linked_product_code
+        data_tests: [not_null]
+
+  - name: stg_product_supplier
+    description: One row per supplier of an item per content, with that supplier's part number.
+
+  - name: stg_item_group
+    description: >
+      One row per item group per loaded cikkcsoportok file. parent_group_id NULL for a top-level
+      group (0 in the file).
+    columns:
+      - name: group_id
+        data_tests: [not_null]
+      - name: group_code
+        data_tests: [not_null]
+      - name: group_name
+        data_tests: [not_null]

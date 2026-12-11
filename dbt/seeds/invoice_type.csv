@@ -1,0 +1,7 @@
+invoice_prefix,invoice_type_name,invoice_type_name_en,is_collective,is_advance
+VSz,Vevői számla,Invoice in HUF,false,false
+VSzD,Vevői deviza számla,Invoice in EUR (Hungary and the EU),false,false
+Exp,Vevői export számla,Export invoice in EUR (outside the EU),false,false
+VGy,Gyűjtőszámla,Weekly collective invoice (revenue appears once a week),true,false
+VSzE,Vevői előlegszámla,"Advance invoice: only in the payment export, deducted on a final invoice",false,true
+VSz5,Vevői számla,"Invoice in HUF (a one-off series with a mistyped prefix: one invoice and its storno)",false,false

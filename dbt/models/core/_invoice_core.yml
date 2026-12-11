@@ -1,0 +1,100 @@
+version: 2
+
+# Invoices (slice 2). Severity as in _core.yml: error keeps wrong data out of the mart, warn is
+# worth a look. The rounding and reconciliation tests are singular tests in dbt/tests/
+# (invoice_net_matches_lines, invoice_net_huf_matches_lines, reconcile_invoice_totals).
+
+models:
+  - name: invoice_line
+    description: >
+      Invoice lines, all from the newest line file of each invoice (files overlap; the invoice is
+      the unit of change). item_code as invoiced; product_code the item's code today (another one
+      after a rename, core.product_rename). product_key: the item's version on the invoice's
+      fulfilment date (core.product), or its placeholder. line_type: that item's product_type (goods, shipping,
+      service, credit, correction, advance_deduction); goods for a line without an item code.
+      unit_cost_last_purchase, unit_cost_weighted_avg: as exported (HUF per unit, at issue).
+    columns:
+      - name: invoice_number
+        description: Every line belongs to an invoice of core.invoice.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('invoice')
+                field: invoice_number
+
+  - name: invoice_line_cost
+    description: >
+      The cost of every invoice line, for the margin (see the comment in invoice_line_cost.sql): a
+      storno line takes its original line's costs; only goods lines with a cost are in_margin;
+      unit_cost_huf is the weighted average cost, else the last purchase price;
+      unit_cost_last_purchase_huf the other way round. HUF per unit.
+    columns:
+      - name: cost_source
+        description: "weighted_avg | last_purchase | none (a goods line without any cost); NULL: not a goods line"
+      - name: cost_from_original
+        description: A storno line that took its original line's costs.
+
+  - name: invoice
+    description: >
+      Invoices, one row each, from the newest header file that has it. Derived: payment method id
+      and type, payment_term_days, payment_timing, revenue (every line except the advance
+      deduction, rounded once as ACTUAL rounds), advance deducted, storno and cancellation (from the
+      storno invoices), partner_known. See the comment in invoice.sql for the rules.
+    columns:
+      - name: payment_method_matched_by
+        data_tests:
+          - names_resolved:
+              arguments:
+                name_column: payment_method_name
+              config:
+                alias: unmatched_invoice_payment_method_names
+      - name: currency
+        description: A currency missing from the currency seed is rounded to 2 decimals; add it there.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('currency')
+                field: currency
+              config:
+                severity: warn
+      - name: invoice_prefix
+        description: A prefix missing from the invoice_type seed is a new invoice type; add it there.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('invoice_type')
+                field: invoice_prefix
+              config:
+                severity: warn
+      - name: invoice_year
+        description: The year from the number (VSz-2026/00101 → 2026). Prefix and year are the series.
+      - name: invoice_seq
+        description: >
+          The sequence number within the series (VSz-2026/00101 → 101). Every series runs 1, 2, 3, …
+          without gaps and starts at 1 every January (invoice_numbers_continuous).
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+                meta:
+                  explain: >
+                    These invoice numbers do not have the shape type-year/number (VSz-2026/00101), so
+                    they have no series and the numbering check (invoice_numbers_continuous) cannot
+                    see them.
+                  fix: >
+                    A new numbering format in ACTUAL: tell the developer. The shape is read by the
+                    document_number_part macro (dbt/macros/source_formats.sql) and by the anonymiser
+                    (DOCUMENT_NUMBER_RE in anonymiser/pseudonyms.py).
+      - name: payment_timing
+        description: "in_advance | on_credit | cash_on_delivery | immediate; NULL: the payment method is unknown"
+      - name: revenue_huf
+        description: >
+          Revenue in HUF: every line except the advance deduction × Árfolyam, summed exactly and rounded once. Equal to
+          net_huf except on invoices with an advance deduction, where net_huf is 0 (or the rest).
+      - name: partner_known
+        description: The partner is in core.partner; if not, dim_customer has a placeholder for it.
+
+  - name: partner_placeholder
+    description: >
+      Partners that invoices name but no partner export has delivered yet, with the name of their
+      newest invoice. dim_customer adds one row for each; they disappear when the partner arrives.

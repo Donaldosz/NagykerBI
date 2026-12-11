@@ -1,0 +1,17 @@
+# Never sent to a Docker build from the repo root (api/Dockerfile): secrets, real data, local
+# environments. The Dockerfile copies only named folders; this is the second guard.
+.env
+.env.*
+*.key
+*.bak
+data/
+.git/
+venv/
+.venv/
+**/__pycache__/
+**/node_modules/
+frontend/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+.pytest_cache/

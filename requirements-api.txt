@@ -1,0 +1,9 @@
+# The customer lookup's API (api/) and what it imports from common/: exactly what its Docker image
+# installs (api/Dockerfile). requirements.txt includes this file, so every version is pinned once.
+python-dotenv==1.2.2
+psycopg[binary]==3.3.6
+tzdata==2026.5          # time zone data; Windows and slim images have none built in
+fastapi==0.165.0        # the customer lookup's API (api/)
+uvicorn==0.54.0         # runs the API: python -m api
+argon2-cffi==25.1.0     # password hashing (Argon2id)
+psycopg-pool==3.3.3     # the API's database connection pools

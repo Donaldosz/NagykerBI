@@ -1,0 +1,448 @@
+version: 2
+
+# The singular tests (one SQL file each in this folder: a query that returns the problem rows and
+# passes when it returns none). For every one: what a hit means (meta.explain) and what to do
+# (meta.fix). tools/dbt_run.py prints both after a build, with the first rows the test returned,
+# and stores them in meta.dbt_result. Generic tests (unique, relationships, scd2_valid, …) get a
+# text built from their arguments in tools/dbt_run.py, unless their own yml entry sets meta.
+# A new singular test needs an entry here (tests/test_dbt.py checks it).
+
+data_tests:
+  # ── invoices ──
+  - name: invoice_net_matches_lines
+    description: Every invoice's Nettó is the sum of its lines, rounded once as ACTUAL rounds.
+    config:
+      meta:
+        explain: >
+          These invoices' Nettó is not the sum of their lines rounded once. ACTUAL always keeps this
+          rule, so lines are missing or extra: the invoice's line file is not loaded, or the header
+          and line files come from different exports.
+        fix: >
+          Export vegszamlak and vegszamla_sorok again for the same period, together, and load both.
+
+  - name: invoice_net_huf_matches_lines
+    description: >
+      Every invoice's Nettó HUF is the unrounded sum of its lines × Árfolyam, rounded once, or 1 Ft
+      further from zero (ACTUAL rounds a few EUR invoices up).
+    config:
+      meta:
+        explain: >
+          These invoices' Nettó HUF is not the unrounded sum of their lines × Árfolyam, rounded once
+          (1 Ft further from zero is accepted). If invoice_net_matches_lines fails on
+          the same invoices, lines are missing or extra. If only this one fails, ACTUAL rounded a
+          total in a way not seen before (difference).
+        fix: >
+          Both tests: export vegszamlak and vegszamla_sorok again for the same period, together,
+          and load both. Only this one: report the invoices with their difference.
+
+  - name: invoice_numbers_continuous
+    description: >
+      Every invoice number series (type and year) runs 1, 2, 3, … without gaps and starts at 1 in
+      January (23/2014. NGM rendelet 8. §); files with real numbers only.
+    config:
+      meta:
+        explain: >
+          The invoice numbers between number_before and number_after (or before number_after, at the
+          start of a year) are in no loaded file, but ACTUAL issued them: a header file is missing
+          or incomplete, or a file was exported with a filter. All gaps are kept in
+          audit.invoice_numbers_continuous.
+        fix: >
+          Look the missing numbers up in ACTUAL. If they exist, export vegszamlak and
+          vegszamla_sorok again for their period and load both. If ACTUAL really has no such
+          invoice, find out why and add the range with the reason to
+          dbt/seeds/invoice_number_gap_known.csv.
+
+  - name: invoice_lines_numbered
+    description: Every invoice's lines are numbered 1, 2, 3, … without gaps.
+    config:
+      meta:
+        explain: >
+          These invoices miss the line numbers listed: those lines are not in the loaded line file,
+          so their revenue and margin are missing too. All of them are kept in
+          audit.invoice_lines_numbered.
+        fix: >
+          Export vegszamlak and vegszamla_sorok again for the invoice's period, together, and load
+          both.
+
+  - name: reconcile_invoice_totals
+    description: Per month, invoices and their Nettó HUF in raw equal the mart.
+    config:
+      meta:
+        explain: >
+          In these months the mart has a different number of invoices or a different Nettó HUF total
+          than the loaded files: an invoice was lost or doubled between raw and the mart.
+        fix: >
+          A bug in the models, not in the files: report it with the months below.
+
+  - name: storno_originals_loaded
+    description: A storno invoice's original is loaded when its date lies in the loaded history.
+    config:
+      meta:
+        explain: >
+          These storno invoices cancel an original that no loaded invoice file contains, although
+          its date lies inside the loaded history. The original is then missing from revenue.
+        fix: >
+          Load the invoice files of the original's period (export them if needed).
+
+  - name: invoice_partners_known
+    description: >
+      The partner of every invoice fulfilled within 30 days (recent_invoice_days) of the newest one is
+      in a loaded partner file; older placeholders are expected.
+    config:
+      meta:
+        explain: >
+          Invoices of the last 30 days name these partners, but no loaded partner file has them, so
+          they stand in dim_customer as placeholders (name only, no group, no address). The warning
+          stops once their invoices are older; earlier runs keep it.
+        fix: >
+          Usually a new partner, or one without a central email. Give it a central email in ACTUAL
+          (that puts it into the partner export), then load the next partner export.
+
+  - name: shipping_addresses_parsed
+    description: >
+      Every shipping address of an invoice fulfilled within 30 days (recent_invoice_days) of the newest
+      one has the format "<name> - <country code> <postal code> <city>, <street>".
+    config:
+      meta:
+        explain: >
+          These invoices of the last 30 days have a shipping address (Cím (hová)) in another
+          format, so its country, postal code and city are empty in the mart. The whole address is
+          kept in core.invoice.ship_to. The warning stops once the invoice is older; earlier runs
+          keep it.
+        fix: >
+          An issued invoice cannot be corrected: if the address is a typo, correct it at the
+          partner in ACTUAL so the next invoice is right; if ACTUAL writes a new format, tell the
+          developer.
+
+  # ── margin ──
+  - name: reconcile_margin_lines
+    description: The margin table has every revenue line once; per invoice its revenue equals fact_invoice.revenue_huf.
+    config:
+      meta:
+        explain: >
+          For these invoices the margin table has different lines or a different revenue than
+          fact_invoice: lines were lost or doubled on the way, so their margin would be wrong.
+        fix: >
+          A bug in the models, not in the files: report it with the invoices below.
+
+  - name: invoice_line_files_have_costs
+    description: Every line file in use has the cost columns (layout vegszamla-sorok-export).
+    config:
+      meta:
+        explain: >
+          These line files have no cost columns: they were exported in another column layout. Their
+          lines count in revenue but have no cost, so they stay out of the margin.
+        fix: >
+          Export vegszamlak and vegszamla_sorok again for the same period, with the layouts
+          vegszamla-export and vegszamla-sorok-export, and load both: the newer files replace these lines.
+
+  - name: storno_lines_take_original_cost
+    description: Every goods line of a storno invoice takes its original line's cost when the original is loaded.
+    config:
+      meta:
+        explain: >
+          These storno lines found no line with the same line number and item on the invoice they
+          cancel, so they kept the cost of their own day and the pair's margin is not exactly 0.
+        fix: >
+          Compare the two invoices in ACTUAL. If storno invoices number their lines differently,
+          tell the developer: the matching has to change.
+
+  # ── partners ──
+  - name: reconcile_partner_count
+    description: Every loaded partner has exactly one current version in core and in the mart.
+    config:
+      meta:
+        explain: >
+          The number of partners loaded, the current versions in core.partner and the current rows
+          in mart.dim_customer differ: a partner was lost or doubled on the way.
+        fix: A bug in the models, not in the files. Report it with the counts below.
+
+  - name: reconcile_current_addresses
+    description: Current addresses in core are exactly those of each partner's latest observation.
+    config:
+      meta:
+        explain: >
+          The current addresses in core.partner_address differ from the addresses in the partners'
+          newest files: an address was lost or doubled in the history.
+        fix: A bug in the models, not in the files. Report it with the counts below.
+
+  - name: name_alias_codes_exist
+    description: Every line of dbt/seeds/name_alias.csv points at an existing code (partner groups and items once the data uses them).
+    config:
+      meta:
+        explain: >
+          These lines of dbt/seeds/name_alias.csv point at a code that is not in its list: a partner
+          group the partner files do not have, an item no item file has (an item line needs a code:
+          only a partner group may be retired), or a list name that does not exist.
+        fix: Correct the code or the list name in name_alias.csv (usually a typo), then build again.
+
+  # ── items ──
+  - name: reconcile_product_count
+    description: Every loaded item has exactly one current version in core and in the mart.
+    config:
+      meta:
+        explain: >
+          The number of items loaded, the current versions in core.product and the current rows in
+          mart.dim_product differ: an item was lost or doubled on the way.
+        fix: A bug in the models, not in the files. Report it with the counts below.
+
+  - name: invoice_items_known
+    description: Items sold recently are in a loaded item file.
+    config:
+      meta:
+        explain: >
+          These items were sold within 30 days of the newest invoice, but no loaded item file has
+          them, so they stand in dim_product as placeholders (no group, no prices). Old items
+          deleted from ACTUAL are expected placeholders and are not listed here.
+        fix: >
+          Check that the items exist in ACTUAL and that the item export contains them; load a current
+          (full) item file.
+
+  - name: products_have_known_group
+    description: Every current item's group is in the newest item group file.
+    config:
+      meta:
+        explain: >
+          These items name a group code that the newest cikkcsoportok file does not have, so they
+          get no group name and no line type from their group.
+        fix: >
+          Export and load cikkcsoportok again (groups were added or changed). If no group file was
+          ever loaded, every item is listed.
+
+  - name: item_group_paths_match
+    description: Every group's exported path (Útvonal) matches the names of its parents.
+    config:
+      meta:
+        explain: >
+          For these groups, the path ACTUAL exports (Útvonal) differs from the path built from their
+          parents' names: the file is inconsistent.
+        fix: >
+          Export cikkcsoportok again. In the university phase, a mismatch can also mean the
+          anonymiser hid the names differently in the two columns: tell the developer.
+
+  # ── anomaly checks: valid data that looks wrong ──
+  - name: anomaly_full_file_volume
+    description: A full file has at least 90% of the previous full file's records.
+    config:
+      meta:
+        explain: >
+          This full file has far fewer records than the previous full file of its source. A full
+          file is the complete state, so a drop usually means a cut or wrongly filtered export.
+        fix: >
+          Compare the record counts below with ACTUAL; if the export was cut, export and load it again.
+          If the drop is real (many records deleted), nothing to do.
+
+  - name: anomaly_range_file_volume
+    description: A range file has at least a third of the usual records per day covered.
+    config:
+      meta:
+        explain: >
+          This range file (e.g. vegszamlak_<from>-<to>.xlsx) has far fewer records per day than the
+          median of the previous files of its source: the export may have used a wrong filter.
+        fix: >
+          Check the period's invoices in ACTUAL. If records are missing, export the period again and load it.
+
+  - name: anomaly_source_freshness
+    description: Every source's newest file is within its age limit (seed source_freshness).
+    config:
+      meta:
+        explain: >
+          The newest file of these sources is older than their limit in dbt/seeds/source_freshness.csv,
+          measured at the time of the build: the dashboards show old data for them.
+        fix: >
+          Export and load the sources listed (in the university phase: anonymise them first). Nothing
+          is wrong with the data already loaded.
+
+  - name: anomaly_list_price_jumps
+    description: No list price moves more than 50% in one step.
+    config:
+      meta:
+        explain: >
+          These list prices moved more than 50% up or down from their previous version. Often right
+          (a new supplier price list), sometimes a typo or a price in the wrong currency.
+        fix: Check the items below in ACTUAL; correct the price there if it is wrong.
+
+  - name: range_files_have_no_gaps
+    description: The loaded range files of a source leave no day uncovered.
+    config:
+      meta:
+        explain: >
+          No loaded file covers these days, so the records of those days (e.g. their invoices) are
+          missing.
+        fix: Export the missing days (both invoice files, for the same period) and load them.
+
+  # ── payments ──
+  - name: reconcile_payments
+    description: Per invoice, the payments in fact_payment add up to what its latest state says it has paid, and fact_invoice agrees.
+    config:
+      meta:
+        explain: >
+          For these invoices the payments do not add up to the paid amount of their latest state
+          in the payment files, or fact_invoice shows another paid amount: money received and the
+          open amounts would contradict each other.
+        fix: >
+          A bug in the models, not in the files: report it with the invoices below.
+
+  - name: payment_balances_match_amounts
+    description: ACTUAL's balance (Egyenleg) equals the total minus the amount matched so far.
+    config:
+      meta:
+        explain: >
+          For these invoices ACTUAL's balance (Egyenleg, still to pay) is not the total minus what
+          was matched to them (Pontozott összeg), in the invoice's currency. The balance decides
+          whether an invoice is paid, so either the balance or the matching is unusual.
+        fix: >
+          Look the invoices up in ACTUAL (Vevői számlák teljesítései) and ask finance; nothing to
+          change here if ACTUAL shows the same.
+
+  - name: paid_invoices_loaded
+    description: >
+      A final invoice the payment files name is loaded when its issue date is inside the loaded
+      invoice history; only numbers in ACTUAL's own format (VSz-2026/00101) are looked up.
+    config:
+      meta:
+        explain: >
+          The payment files name these final invoices, but no loaded invoice file has them,
+          although their issue date lies inside the loaded invoice history: their payment state is
+          known, the invoice itself (revenue, due date) is not.
+        fix: >
+          Load the invoice files of their issue dates (export vegszamlak and vegszamla_sorok for
+          that period if needed).
+
+  - name: payments_match_invoices
+    description: The payment files and the invoice files agree on an invoice's partner, currency, gross total and due date.
+    config:
+      meta:
+        explain: >
+          The payment files describe these invoices differently from the invoice files (partner,
+          currency, gross total or due date). Open amounts come from the payment file, lateness from
+          the invoice file's due date, so one of them is off for these invoices.
+        fix: >
+          Compare the invoice in ACTUAL with both exports. A due date changed after the invoice was
+          exported: export the invoice's period again and load it.
+
+  - name: invoices_to_settle
+    description: >
+      No invoice is open more than settle_after_days past due although the customer had no credit
+      to use, and no storno pair is open against each other (mart.fact_invoice_to_settle).
+    config:
+      meta:
+        explain: >
+          These invoices are open more than settle_after_days past due although the customer had no
+          credit to use (cash on delivery, card, prepaid), or an invoice and its storno are open
+          against each other. The money is not owed by the customer: a courier or terminal payment
+          not matched, a refused delivery, or a booking gap. The list is mart.fact_invoice_to_settle
+          (the finance dashboard).
+        fix: >
+          Take the list to finance: match the payment, cancel the invoice, or match the storno pair
+          against each other in ACTUAL. The invoice leaves the list with the next payment export.
+
+  # ── revenue target ──
+  - name: revenue_target_adds_up
+    description: Every year's daily targets add up to the year's target (within 1 HUF).
+    config:
+      meta:
+        explain: >
+          The daily targets of these years in mart.fact_revenue_pacing do not add up to the year's
+          target in seed revenue_target: the split into months or weekdays lost or doubled a part.
+        fix: A bug in the model, not in the data. Report it with the numbers below.
+
+  - name: customer_status_reconciles
+    description: Every row of the customer status table holds exactly the invoices of its two 12-month windows.
+    config:
+      meta:
+        explain: >
+          In these periods (period_end) mart.fact_customer_status_month does not add up to
+          fact_invoice: its revenue or number of purchases in the 12 months up to period_end or in
+          the 12 before differs, so a customer is missing, counted twice or in the wrong window, and
+          the status counts and the revenue waterfall of dashboard 3.1 are wrong.
+        fix: A bug in the model, not in the data. Report it with the numbers below.
+
+  - name: window_start_known_days
+    description: The first day of a "last N months" window is right on days with a known answer.
+    config:
+      meta:
+        explain: >
+          The macro window_start (dbt/macros/periods.sql) gives a wrong first day for these days.
+          Every "last 12 months" of the marts and the lookup starts there (dim_date, the customer
+          status, the concentration, the lookup's windows), so a day's invoices would land in the
+          wrong window.
+        fix: A bug in the macro, not in the data. Report it with the rows below.
+
+  - name: customer_concentration_reconciles
+    description: Every period of the customer concentration tables holds exactly its invoices' revenue and margin.
+    config:
+      meta:
+        explain: >
+          In these periods (period_end) the customer concentration tables of dashboard 3.2 do not
+          add up to their source: the revenue differs from fact_invoice's, or the margin from
+          fact_margin_line's, so an invoice is missing, counted twice or in the wrong period, and
+          every share, rank and Pareto curve of the period is wrong.
+        fix: A bug in the model, not in the data. Report it with the numbers below.
+
+  - name: revenue_target_set
+    description: The year of the newest invoice data has a revenue target.
+    config:
+      meta:
+        explain: >
+          No revenue target is set for this year (seed revenue_target), so the pacing dashboard has
+          no target line and no "vs target" figure for it.
+        fix: >
+          Add a row for the year to dbt/seeds/revenue_target.csv (year, target in net HUF) and build
+          again.
+
+  # ── stock ──
+  - name: reconcile_stock
+    description: The newest full stock file equals the current stock in core and in the mart (items and total quantity).
+    config:
+      meta:
+        explain: >
+          The items or the total quantity of the newest full keszlet_export file differ from the
+          current tracked stock in core.stock_level or mart.fact_stock_current: stock was lost or
+          doubled on the way.
+        fix: A bug in the models, not in the files. Report it with the numbers below.
+
+  - name: products_sold_without_stock
+    description: Goods sold in the last year have stock data.
+    config:
+      meta:
+        explain: >
+          These goods were sold within a year of the newest invoice, but no stock file has them now
+          (never, or not in the newest full one), so their stock and stock value are unknown. All
+          of them are kept in audit.products_sold_without_stock.
+        fix: >
+          Check in ACTUAL why the item is not in the stock export (e.g. not marked for the webshop
+          export) and include it; the next stock file brings it.
+
+  - name: stock_items_known
+    description: The items in the newest stock and open supplier order files are in a loaded item file.
+    config:
+      meta:
+        explain: >
+          These item codes are in the newest stock or open supplier order file, but no loaded item
+          file has them: they are placeholders without name, group or price, and the stock value
+          misses their cost. An accented code read in the wrong encoding would show up here too.
+          All of them are kept in audit.stock_items_known.
+        fix: >
+          Check that the items exist in ACTUAL and that the item export contains them; load a current
+          (full) item file. A code with garbled accents: check the encoding in the contract.
+
+  # ── customer lookup ──
+  - name: aging_buckets_cover
+    description: The aging bands of seed aging_bucket cover every number of days exactly once.
+    config:
+      meta:
+        explain: >
+          These numbers of days past the due date fall in no band of dbt/seeds/aging_bucket.csv, or in
+          more than one: an open invoice would get no aging band, or two.
+        fix: Correct min_days and max_days in the seed (inclusive; empty = no limit), then build again.
+
+  - name: reconcile_lookup
+    description: The lookup has as many customers, invoices, lines, margin lines and items as the marts, and the same open amounts and monthly totals.
+    config:
+      meta:
+        explain: >
+          A lookup table has more or fewer rows than the mart it is selected from, the customers'
+          open balances do not add up to the open invoices, or a monthly chart does not add up to the
+          marts over its months: the lookup would show something the dashboards do not.
+        fix: A bug in the lookup models, not in the data. Report it with the numbers below.

@@ -1,0 +1,45 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Landing tables written by the loader. One row per record per loaded file; never updated.
+    schema: raw
+    tables:
+      - name: partner_export
+        description: "Every partner of every partner_export file, as JSON (payload). Contract: sources/partner_export.yml."
+      - name: vegszamlak
+        description: "Every invoice of every vegszamlak file (headers), as JSON (payload). Contract: sources/vegszamlak.yml."
+      - name: vegszamla_sorok
+        description: "Every invoice line of every vegszamla_sorok file, as JSON (payload). Contract: sources/vegszamla_sorok.yml."
+      - name: cikk_export
+        description: >
+          Each distinct content of an item once, as JSON (payload), the first time a cikk_export file
+          brought it (raw_storage: content). Contract: sources/cikk_export.yml.
+      - name: cikk_export_observation
+        description: Every item of every cikk_export file, as key + content hash (payload_hash).
+      - name: cikkcsoportok
+        description: "Every item group of every cikkcsoportok file, as JSON (payload). Contract: sources/cikkcsoportok.yml."
+      - name: vevoi_szamlak_teljesitesei
+        description: >
+          Every invoice of every vevoi_szamlak_teljesitesei file (how far it was paid), as JSON
+          (payload). Contract: sources/vevoi_szamlak_teljesitesei.yml.
+      - name: keszlet_export
+        description: "Every item of every keszlet_export file (stock on hand), as JSON (payload). Contract: sources/keszlet_export.yml."
+      - name: szabad_szr_export
+        description: >
+          Every item of every szabad_szr_export file (open supplier orders not reserved for a
+          customer order), as JSON (payload). Contract: sources/szabad_szr_export.yml.
+      - name: visszaigazolas
+        description: >
+          Every open line of every visszaigazolas file (supplier order confirmations), as JSON
+          (payload). Contract: sources/visszaigazolas.yml.
+
+  - name: meta
+    description: Bookkeeping written by the loader and the dbt wrapper.
+    schema: meta
+    tables:
+      - name: source_file
+        description: >
+          One row per loaded file, with its kind (scheduled, full, range, backfill) and export time.
+          full: the complete state (every file of a load_type full source, and a delta source's
+          _full_ file).

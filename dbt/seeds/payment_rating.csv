@@ -1,0 +1,5 @@
+payment_rating,payment_rating_name,description
+reliable,Megbízható,At least payment_score_good_share of the invoices paid on time
+mixed,Változó,Between the two limits
+late,Késve fizet,Less than payment_score_poor_share of the invoices paid on time
+too_few,Kevés adat,Fewer than payment_score_min_invoices invoices to judge

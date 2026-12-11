@@ -1,0 +1,14 @@
+# Connection settings come from the same PG* variables as the loader (.env, read by
+# tools/dbt_run.py). No secrets in this file.
+bi_platform:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('PGHOST', '127.0.0.1') }}"
+      port: "{{ env_var('PGPORT', '5432') | as_number }}"
+      user: "{{ env_var('PGUSER', 'bi') }}"
+      password: "{{ env_var('PGPASSWORD', '') }}"
+      dbname: "{{ env_var('PGDATABASE', 'bi') }}"
+      schema: public
+      threads: 4

@@ -1,0 +1,85 @@
+# Source contract: szabad_szr_export
+
+# ── INVENTORY ───────────────────────────────────────────────────────────
+
+source_id: szabad_szr_export
+description: >
+  Items on order from suppliers and not reserved for a customer order (szabad szállítói rendelés):
+  one line per item with the open quantity. Only the supplier orders entered in ACTUAL, which today
+  is not all of them.
+system: actual
+export_method: scheduled
+how_to_export: >
+  Webáruház kapcsolat modul → export\out, with the stock export. With export file logging on,
+  ACTUAL also copies every export to its log folder (by default c:\temp\log) as
+  szabad_szr_export_<export time>.csv: use those.
+file_name: szabad_szr_export.csv
+file_pattern: szabad_szr_export_{ts}.csv
+
+format: csv
+encoding: ISO-8859-2                # as the other webshop-module exports; the sample is plain ASCII
+csv:
+  delimiter: ";"
+  columns: [product_id, quantity]   # in file order: the file has no header row
+number_format: "a decimal comma when not whole: 460, 2,5 (the anonymiser keeps it)"
+                   # read by hu_number in dbt/macros/source_formats.sql: any other shape stops the build
+date_format: null
+
+grain: >
+  One item and the quantity on its open supplier orders that no customer order has reserved, when
+  the file was exported.
+load_type: full
+window: null
+full_load: null
+
+keys:
+  primary: [product_id]
+  generated: null
+  references:
+    - field: product_id
+      to: cikk_export.product_id
+
+lookups: []
+
+code_lists: null
+
+sensitive:
+  - field: product_id
+    category: commercial            # the same pseudonyms as in cikk_export and on the invoice lines;
+    rule: item_code                 # every item_code rule keeps the same list
+    with:
+      keep:
+        - Előleg
+        - Csomagolási költség
+        - Kedvezmény cikk
+        - Kerekítési eltérés
+        - Szállítási költség
+        - Szállítási költség 2
+        - Vámfizetés
+  - field: quantity
+    category: commercial
+    rule: quantity                  # × the item's quantity factor (1, 2, 4 or 5), as every quantity of the item
+    with: {item: product_id}
+
+dropped: []
+
+reference_sample:
+  exported_on: 2026-11-18
+  record_count: 26                  # an excerpt
+
+notes:
+  - "Only the supplier orders entered in ACTUAL, and only the part no customer order has reserved: a lower bound of what is on order. Meant for a quick look per item (mart.fact_stock_current), not for analysis; a rise over time can come from more orders being entered."
+  - "Complete every time: an item missing from a file has nothing open (0)."
+  - "One total per item: no order number, supplier or date."
+
+open_questions:
+  - "With nothing open, does ACTUAL write an empty file or none? An empty file is refused (load_type full: an empty complete file looks like a cut export)."
+
+# ── FIELDS ──────────────────────────────────────────────────────────────
+# The anonymiser passes ONLY what is listed here (plus what it transforms). The columns of a
+# headerless file are csv.columns; each one is a field or dropped.
+# Types describe the meaning; raw stores every value as text.
+
+fields:
+  - {name: product_id, type: text,    nullable: false, description: item code (key)}
+  - {name: quantity,   type: decimal, nullable: false, description: "open quantity not reserved for a customer order, in the item's unit"}

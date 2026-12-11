@@ -1,0 +1,30 @@
+version: 2
+
+# Payments (slice 4). As for the invoices: what the export must deliver for a row to be usable at
+# all; a missing value is a source problem and stops the models built from it.
+
+models:
+  - name: stg_payment_state
+    description: >
+      One row per invoice per loaded vevoi_szamlak_teljesitesei file, typed: how far the invoice
+      was paid when the file was exported. balance (Egyenleg) is what is still to pay, in the
+      invoice's currency; matched and matched_huf (Pontozott összeg) carry the invoice's sign.
+      balance_huf_erp is Egyenleg HUF as ACTUAL shows it (exchange differences included).
+    columns:
+      - name: invoice_number
+        description: Számlaszám; the key within a file
+      - name: matched_at
+        description: Pontozás ideje, the time of the latest matching; orders an invoice's rows. Before 2023 the day only, read as midnight
+        data_tests: [not_null]
+      - name: paid_on
+        description: Fizetés dátum, the date of the latest payment (or exchange-difference line)
+        data_tests: [not_null]
+      - name: partner_code
+        data_tests: [not_null]
+      - name: currency
+        data_tests: [not_null]
+      - name: total
+        data_tests: [not_null]
+      - name: balance
+        description: Egyenleg; 0 = paid
+        data_tests: [not_null]
